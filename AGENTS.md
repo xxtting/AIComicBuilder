@@ -58,8 +58,14 @@ Conventional Commits，type 用英文：feat: / fix: / docs: / chore: / refactor
     pnpm exec tsc --noEmit   # 1. 类型
     pnpm lint               # 2. lint
     pnpm build              # 3. 生产构建
+    pnpm test               # 4. 单元测试（Node 内置 runner，零新增依赖）
 
 外加：UI 改动必须**截图**（带图，不只给路径）；功能改动必须跑通再汇报。
+
+测试框架用的是 **Node 内置 test runner**（Node 24 直接跑 TypeScript），
+不是 vitest —— 本机 npm 源解析一个包要 40-50 秒，vitest 的依赖树装不动，
+而且新增依赖会污染上游 lockfile。测试写法见 tests/unit/*.test.ts，
+路径别名靠 tests/hooks/alias.mjs 这个 resolve hook 映射。
 
 ## 8. 扩展点速查（新增 AI 供应商不改 pipeline）
 

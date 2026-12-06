@@ -34,6 +34,15 @@
    跑 `/usr/local/bin/github-proxy-refresh.sh` 刷新）。git clone 走代理只有 ~8KB/s，
    89MB 要 2 小时——改用 GitHub API 拉文件（src 实际只有 1.1MB）或 codeload tarball。
 
+## 4.1 跑测试
+
+    pnpm test      # node --import ./tests/register.mjs --test tests/unit/*.test.ts
+
+零新增依赖：用 Node 24 内置 test runner 直接跑 TypeScript，
+路径别名（@/...）由 tests/hooks/alias.mjs 的 resolve hook 映射。
+没选 vitest 的原因：本机 npm 源解析单个包要 40-50 秒，vitest 依赖树装不动，
+且会污染上游 lockfile。
+
 ## 5. 数据位置
 
 - SQLite：`data/aicomic.db`（21 张表，由 `drizzle-kit push` 从 `src/lib/db/schema.ts` 生成）

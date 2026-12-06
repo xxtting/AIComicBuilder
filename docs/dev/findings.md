@@ -49,3 +49,17 @@
 - Seedream-4.0 参考图上限 14 张 / 5.x 10 张
 - Seedream 5.5 限流 50 IPM
 - 2K 档 8 种比例，16:9 = 2816×1584
+
+
+## 测试与并发（2026-12-06 追加）
+
+- **Node 24 可直接跑 TypeScript**：node file.ts 原生类型剥离（无需 tsx/ts-node），
+  node --test tests/unit/*.test.ts 直接跑 .ts 用例。
+- **Node ESM 不认无扩展名导入**：Next.js 源码里 import ... from "./blocks" 这种写法
+  在 Node 下会报错，需要 resolve hook 补 .ts / /index.ts 等候选后缀（见 tests/hooks/alias.mjs）。
+- **Node 类型剥离不支持某些 TS 语法**：参数列表尾逗号 + 可选参数会触发
+  ERR_INVALID_TYPESCRIPT_SYNTAX；写新代码时避开这类写法。
+- **npm 源实测**：npmmirror 卡死、华为云 metadata 慢（139s/包）、npmjs 走代理 267KB/s 但 metadata 仍 40-50s/包
+  → **本机不适合新增依赖**，优先零依赖方案。
+- **批量生成 6 处裸 Promise.all**（generate/route.ts:1558,1966,2162,2490,2991,3816），
+  并发上限应可配置（BATCH_CONCURRENCY_LIMIT，默认 3），因为不同供应商限流阈值差别很大。
