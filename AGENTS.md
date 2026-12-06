@@ -35,9 +35,9 @@ Web 应用，Next.js App Router + SQLite。
 
     docs/superpowers/specs/<date>-<slug>-design.md   # 设计 SPEC（YAML，机器可读，人也能看）
     docs/superpowers/plans/<date>-<slug>.md          # 执行计划（阶段/勾选表）
-    task_plan.md        # 当前任务的三文件工作流：阶段进度
-    findings.md         # 调研发现与事实（代码位置、API 参数、踩坑）
-    progress.md         # 会话日志与验证结果
+    docs/dev/task_plan.md   # 我们的任务台账（仓库根的 task_plan.md 是上游自带的，勿覆盖）
+    docs/dev/findings.md    # 调研发现与事实（代码位置、API 参数、踩坑）
+    docs/dev/progress.md    # 会话日志与验证结果
 
 写 SPEC 时**必须**包含两节：out_of_scope（明确不做）和 acceptance（可执行的验收命令）。
 SPEC 状态流转：draft → reviewed → approved → done。
@@ -45,7 +45,7 @@ SPEC 状态流转：draft → reviewed → approved → done。
 ## 5. 三文件工作流（planning-with-files 本地驱动版）
 
 OpenClaw 不执行 skill 的 hooks，所以 planning-with-files 的自动注入失效，**由主 agent 手工驱动**：
-开工前读 task_plan.md → 过程中把发现写 findings.md → 每次验证结果写 progress.md。
+开工前读 docs/dev/task_plan.md → 过程中把发现写 docs/dev/findings.md → 每次验证结果写 docs/dev/progress.md。
 
 ## 6. Commit 规范（反推自本仓库真实 git log）
 
