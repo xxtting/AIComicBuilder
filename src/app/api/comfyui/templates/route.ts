@@ -79,6 +79,14 @@ const TEMPLATES = [
     description:
       "与出品方工作流同结构，只把模型换成 192.168.0.33 这台上已有的 turbo-Q8_0 + qwen3vl_8b_int8_convrot。",
   },
+  {
+    id: "minimax-h3-4step-sla-ref2v",
+    name: "MiniMax H3 4步 SLA · 角色参考（视频）",
+    kind: "video",
+    file: "minimax-h3-4step-sla-ref2v.json",
+    description:
+      "在出品方工作流上把 MiniMaxH3ImageToVideo 换成 MiniMaxH3ReferenceToVideo，两张 LoadImage 喂 {{ref_0}} / {{ref_1}}，对应漫剧「参考图模式」。",
+  },
 ] as const;
 
 export async function GET() {
