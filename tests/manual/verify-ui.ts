@@ -17,7 +17,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let wsUrl = null;
 for (let i = 0; i < 40 && !wsUrl; i++) {
   try {
-    const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+    const list = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()) as Array<{
+      type: string;
+      webSocketDebuggerUrl?: string;
+    }>;
     const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
     if (page) wsUrl = page.webSocketDebuggerUrl;
   } catch {}
@@ -37,15 +40,19 @@ ws.addEventListener('message', (ev) => {
   }
 });
 await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
-const send = (method, params = {}) => {
+const send = (method: string, params: Record<string, unknown> = {}) => {
   const msgId = ++id;
   return new Promise((resolve, reject) => {
     pending.set(msgId, { resolve, reject });
     ws.send(JSON.stringify({ id: msgId, method, params }));
   });
 };
-const evaluate = async (expression) => {
-  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+const evaluate = async (expression: string) => {
+  const r = (await send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  })) as { result?: { value?: unknown } };
   return r.result?.value;
 };
 
@@ -57,7 +64,9 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, de
 // 1) 先访问一次，拿到这个浏览器自己的 uid
 await send('Page.navigate', { url: APP + '/zh' });
 await sleep(5000);
-const uid = await evaluate("localStorage.getItem('ai_comic_uid') || document.cookie.match(/ai_comic_uid=([^;]+)/)?.[1] || ''");
+const uid = (await evaluate(
+  "localStorage.getItem('ai_comic_uid') || document.cookie.match(/ai_comic_uid=([^;]+)/)?.[1] || ''",
+)) as string;
 console.log('browser uid:', uid);
 
 // 2) 按这个 uid 建项目 + 种角色
@@ -85,7 +94,10 @@ await send('Page.navigate', { url: APP + '/zh/project/' + project.id + '/charact
 await sleep(8000);
 const probe = await evaluate("JSON.stringify({ text: document.body.innerText.slice(0,120), imgs: document.querySelectorAll('img').length })");
 console.log('probe:', probe);
-const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+const shot = (await send('Page.captureScreenshot', {
+  format: 'png',
+  captureBeyondViewport: true,
+})) as { data: string };
 fs.writeFileSync('/tmp/chars_final.png', Buffer.from(shot.data, 'base64'));
 console.log('saved /tmp/chars_final.png');
 console.log('PROJECT=' + project.id);

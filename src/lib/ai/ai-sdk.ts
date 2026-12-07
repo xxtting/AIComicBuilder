@@ -1,7 +1,12 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
-import { extractFencedBlock, extractJSONBlock, stripControlChars } from "@/lib/ai/json-extract";
+import {
+  extractFencedBlock,
+  extractJSONBlock,
+  stripControlChars,
+  stripReasoningBlocks,
+} from "@/lib/ai/json-extract";
 
 export interface ProviderConfig {
   protocol: string;
@@ -48,7 +53,7 @@ export function extractJSON(text: string): string {
   // preamble like "好的，结果如下：", or append commentary afterwards. Every
   // caller of this helper feeds the result to JSON.parse, so returning the
   // first balanced JSON block is what makes those call sites survive.
-  const raw = (text ?? "").trim();
+  const raw = stripReasoningBlocks((text ?? "").trim());
 
   const fenced = extractFencedBlock(raw);
   if (fenced) {

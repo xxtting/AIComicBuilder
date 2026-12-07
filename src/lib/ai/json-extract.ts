@@ -25,6 +25,22 @@ export function extractFencedBlock(text: string): string | null {
 }
 
 /**
+ * Remove reasoning blocks emitted by thinking models.
+ *
+ * Models such as DeepSeek-R1 / Qwen-thinking answer with a `<think>...`
+ * block before the actual answer. The reasoning text itself often contains
+ * brackets and quotes, so it has to go before any JSON block is located —
+ * otherwise the extractor happily returns a fragment of the reasoning.
+ */
+export function stripReasoningBlocks(text: string): string {
+  return text
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .replace(/<\|im_(?:start|end)\|>/gi, "")
+    .trim();
+}
+
+/**
  * Find the first balanced JSON object or array in the text.
  *
  * String literals and escapes are respected, so braces inside strings do not
@@ -82,7 +98,7 @@ export function parseJSONLoose<T = unknown>(text: string, context?: string): T {
   const label = context ? ` for ${context}` : "";
   const attempts: string[] = [];
 
-  const raw = (text ?? "").trim();
+  const raw = stripReasoningBlocks((text ?? "").trim());
   if (!raw) {
     throw new Error(`Empty JSON response${label}`);
   }

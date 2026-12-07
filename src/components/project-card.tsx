@@ -100,7 +100,20 @@ export function ProjectCard({ id, title, status, createdAt }: ProjectCardProps) 
               </h3>
               <div className="mt-1 flex items-center gap-1 text-[11px] text-[--text-muted]">
                 <Clock className="h-3 w-3" />
-                <span>{new Date(createdAt).toLocaleDateString(locale, { year: "numeric", month: "numeric", day: "numeric" })}</span>
+                {/*
+                  The time zone is pinned on purpose: without it the server
+                  (Asia/Shanghai) and a client in another zone render different
+                  text for the same timestamp, which React reports as a
+                  hydration mismatch.
+                */}
+                <span>
+                  {new Date(createdAt).toLocaleDateString(locale, {
+                    year: "numeric",
+                    month: "numeric",
+                    day: "numeric",
+                    timeZone: "Asia/Shanghai",
+                  })}
+                </span>
               </div>
             </div>
           </div>

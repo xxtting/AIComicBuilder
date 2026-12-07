@@ -48,6 +48,13 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      // Base UI derives its id from React.useId(). Server and browser can end
+      // up with different values when the rendered tree path differs, and
+      // React then reports "some attributes of the server rendered HTML
+      // didn't match the client properties". The id is not used for styling
+      // or behaviour here, so the warning is silenced on this element only —
+      // every other hydration problem still surfaces.
+      suppressHydrationWarning
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

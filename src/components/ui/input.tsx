@@ -7,6 +7,9 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
     <InputPrimitive
       type={type}
       data-slot="input"
+      // see button.tsx: Base UI ids come from React.useId() and can differ
+      // between the server render and hydration
+      suppressHydrationWarning
       className={cn(
         "h-10 w-full min-w-0 rounded-xl border border-[--border-subtle] bg-white px-3.5 py-2 text-sm text-[--text-primary] transition-all duration-200 outline-none placeholder:text-[--text-muted] hover:border-[--border-hover] focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:pointer-events-none disabled:opacity-40",
         className
