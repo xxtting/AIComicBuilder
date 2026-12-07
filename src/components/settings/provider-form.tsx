@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,7 @@ const DEFAULT_BASE_URLS: Record<Protocol, string> = {
   kling: "https://api.klingai.com",
   wan: "https://dashscope.aliyuncs.com/api/v1",
   dashscope: "https://dashscope.aliyuncs.com/api/v1",
+  comfyui: "http://127.0.0.1:8188",
 };
 
 function getProtocolOptions(capability: Capability): { value: Protocol; label: string }[] {
@@ -36,6 +38,7 @@ function getProtocolOptions(capability: Capability): { value: Protocol; label: s
       { value: "gemini", label: "Gemini" },
       { value: "kling", label: "Kling" },
       { value: "dashscope", label: "百炼 (图片)" },
+      { value: "comfyui", label: "ComfyUI" },
     ];
   }
   // video
@@ -45,6 +48,7 @@ function getProtocolOptions(capability: Capability): { value: Protocol; label: s
     { value: "gemini", label: "Gemini (Veo)" },
     { value: "kling", label: "Kling" },
     { value: "wan", label: "百炼 (视频)" },
+    { value: "comfyui", label: "ComfyUI" },
   ];
 }
 
@@ -64,6 +68,7 @@ export function ProviderForm({ provider }: ProviderFormProps) {
   const [modelSearch, setModelSearch] = useState("");
 
   const isKling = provider.protocol === "kling";
+  const isComfyUI = provider.protocol === "comfyui";
 
   async function handleFetchModels() {
     setFetching(true);
@@ -234,6 +239,43 @@ export function ProviderForm({ provider }: ProviderFormProps) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ComfyUI: workflow templates */}
+      {isComfyUI && (
+        <div className="space-y-4 rounded-xl border border-[--border-subtle] p-3">
+          <p className="text-xs text-[--text-muted]">
+            粘贴 ComfyUI 导出的 API 格式工作流 JSON。可用占位符：
+            {"{{prompt}}"} {"{{negative_prompt}}"} {"{{seed}}"} {"{{width}}"} {"{{height}}"}
+            {"{{first_frame}}"} {"{{last_frame}}"} {"{{initial_image}}"} {"{{ref_0}}"}
+          </p>
+          <div className="space-y-1.5">
+            <Label className="text-xs">图片工作流 (API JSON)</Label>
+            <Textarea
+              rows={6}
+              value={provider.workflow ?? ""}
+              onChange={(e) =>
+                updateProvider(provider.id, { workflow: e.target.value })
+              }
+              placeholder={"{\"3\": { \"class_type\": \"KSampler\", \"inputs\": { \"text\": \"{{prompt}}\" } }}"}
+              className="font-mono text-[11px]"
+            />
+          </div>
+          {provider.capability === "video" && (
+            <div className="space-y-1.5">
+              <Label className="text-xs">视频工作流 (API JSON)</Label>
+              <Textarea
+                rows={6}
+                value={provider.workflowVideo ?? ""}
+                onChange={(e) =>
+                  updateProvider(provider.id, { workflowVideo: e.target.value })
+                }
+                placeholder={"{\"3\": { \"class_type\": \"KSampler\", \"inputs\": { \"text\": \"{{prompt}}\" } }}"}
+                className="font-mono text-[11px]"
+              />
+            </div>
+          )}
         </div>
       )}
 

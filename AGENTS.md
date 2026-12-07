@@ -16,7 +16,7 @@ Web 应用，Next.js App Router + SQLite。
 | 前端 | React 19.2.3、Tailwind CSS 4、Base UI、Zustand 5（persist）、sonner |
 | 数据库 | Drizzle ORM 0.45 + better-sqlite3 12.6（SQLite，23 张表） |
 | AI 文本 | AI SDK 6（@ai-sdk/openai / @ai-sdk/google）、openai 6.27、@google/genai |
-| AI 图像/视频 | 自研 provider：openai / gemini / kling / dashscope / seedance / ucloud-seedance / veo / wan |
+| AI 图像/视频 | 自研 provider：openai / gemini / kling / dashscope / seedance / ucloud-seedance / veo / wan / comfyui |
 | 文档解析 | mammoth(docx)、unpdf + pdfjs-dist(pdf) |
 | 视频 | fluent-ffmpeg + 系统 ffmpeg（字幕烧录需 font-noto-cjk） |
 | 包管理 | **pnpm**（仓库根有 pnpm-workspace.yaml；better-sqlite3 需本地编译） |
@@ -74,6 +74,11 @@ Conventional Commits，type 用英文：feat: / fix: / docs: / chore: / refactor
   src/lib/ai/setup.ts + src/lib/ai/model-limits.ts + 设置页 provider 列表。
 - resolveImageProvider() / resolveVideoProvider() 已把协议差异封在 factory 里，**pipeline 调用点零改动**。
 - 任何 OpenAI 兼容端点都能接：protocol=openai + baseUrl=<自定义> + apiKey，无需改代码。
+- **ComfyUI 走工作流模板**：protocol=comfyui + baseUrl（ComfyUI 地址）+ 设置页粘贴的
+  API 格式工作流 JSON。模板里的 `{{prompt}}` `{{seed}}` `{{width}}` `{{height}}`
+  `{{first_frame}}` `{{last_frame}}` `{{initial_image}}` `{{ref_0}}` 会被替换后提交到
+  `POST /prompt`，产物经 `/history` 轮询、`/view` 下载后落盘到 uploads。
+  批量生成的并发上限可用 `BATCH_CONCURRENCY_LIMIT` 调（默认 3）。
 
 ## 9. 红线（硬约束）
 

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { id as genId } from "@/lib/id";
 
-export type Protocol = "openai" | "gemini" | "seedance" | "ucloud-seedance" | "kling" | "wan" | "dashscope";
+export type Protocol = "openai" | "gemini" | "seedance" | "ucloud-seedance" | "kling" | "wan" | "dashscope" | "comfyui";
 export type Capability = "text" | "image" | "video";
 
 export interface Model {
@@ -19,6 +19,10 @@ export interface Provider {
   baseUrl: string;
   apiKey: string;
   secretKey?: string;
+  /** ComfyUI only: workflow template (API-format JSON) for image generation. */
+  workflow?: string;
+  /** ComfyUI only: workflow template (API-format JSON) for video generation. */
+  workflowVideo?: string;
   models: Model[];
 }
 
@@ -27,10 +31,22 @@ export interface ModelRef {
   modelId: string;
 }
 
+export interface ModelConfigEntry {
+  protocol: Protocol;
+  baseUrl: string;
+  apiKey: string;
+  secretKey?: string;
+  modelId: string;
+  /** ComfyUI only: workflow template (API-format JSON) for image generation. */
+  workflow?: string;
+  /** ComfyUI only: workflow template (API-format JSON) for video generation. */
+  workflowVideo?: string;
+}
+
 export interface ModelConfig {
-  text: { protocol: Protocol; baseUrl: string; apiKey: string; secretKey?: string; modelId: string } | null;
-  image: { protocol: Protocol; baseUrl: string; apiKey: string; secretKey?: string; modelId: string } | null;
-  video: { protocol: Protocol; baseUrl: string; apiKey: string; secretKey?: string; modelId: string } | null;
+  text: ModelConfigEntry | null;
+  image: ModelConfigEntry | null;
+  video: ModelConfigEntry | null;
 }
 
 interface ModelStore {
@@ -153,6 +169,8 @@ export const useModelStore = create<ModelStore>()(
             apiKey: provider.apiKey,
             secretKey: provider.secretKey,
             modelId: ref.modelId,
+            workflow: provider.workflow,
+            workflowVideo: provider.workflowVideo,
           };
         }
         return {

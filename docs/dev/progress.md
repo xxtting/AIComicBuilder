@@ -48,3 +48,35 @@
 本机 npm 源（npmmirror / 华为云 / npmjs 走代理）解析**单个包**的 metadata 都要 40-140 秒，
 792 个包的重新解析不可行；且新增测试依赖会改动上游 pnpm-lock.yaml。
 Node 24 原生支持运行 TypeScript + 内置 test runner，零依赖即可落地。
+
+
+## 2026-12-07 09:20
+
+### 做了什么
+- **批量生成改有界并发**（SPEC `2026-12-06-batch-generation-concurrency-design.md` 已 status: done）
+  - `src/lib/utils/concurrency.ts` 增加 `mapWithConcurrencyValues`（Promise.all 语义等价版）
+    与 `getBatchConcurrencyLimit`（读 `BATCH_CONCURRENCY_LIMIT`，默认 3，非法值回退）
+  - `generate/route.ts` 里 9 处裸 Promise.all / Promise.allSettled 全部替换：
+    角色四视图、剧本分镜、帧生成、视频提示词、视频生成、场景参考帧、参考视频、首尾帧提示词
+  - 保留 3 处 `Promise.all`（批量前把 shots 标记为 generating，纯本地 SQLite 更新，微秒级）
+- **接入 ComfyUI 供应商**（图像 + 视频共用）
+  - `src/lib/ai/providers/comfyui.ts`：占位符替换、尺寸解析、产物收集、参考图上传、
+    `/prompt` 提交 → `/history` 轮询 → `/view` 下载落盘
+  - `provider-factory.ts` 注册 protocol=comfyui（图像与视频各一个分支）
+  - `model-store.ts` 扩展 Provider/ModelConfig，增加 workflow / workflowVideo 字段
+  - 设置页新增 ComfyUI 协议选项 + 图片/视频工作流 JSON 输入框
+  - **用假 ComfyUI 服务做了端到端集成测试**（本地起 http 服务模拟 /prompt /history /view /upload/image），
+    验证模板渲染、提交、轮询、下载落盘全链路
+
+### 验证结果
+| 项 | 命令 | 结果 |
+|----|------|------|
+| 单元+集成测试 | pnpm test | ✅ 40 tests / 40 pass / 0 fail |
+| 类型 | pnpm exec tsc --noEmit | ✅ 零报错 |
+| 生产构建 | pnpm build | ✅ Compiled successfully in 27.7s |
+| 路由冒烟 | POST /api/projects/{id}/generate | ✅ 201 |
+| 界面 | 设置页截图 | ✅ ComfyUI 协议 + 工作流输入框渲染正常 |
+
+### 待 BOSS 提供
+- ComfyUI 内网地址（默认填 http://127.0.0.1:8188）
+- 出图 / 出视频的工作流 JSON（API 格式），贴进设置页即可

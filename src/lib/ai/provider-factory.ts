@@ -7,6 +7,7 @@ import { KlingVideoProvider } from "./providers/kling-video";
 import { WanVideoProvider } from "./providers/wan-video";
 import { UCloudSeedanceProvider } from "./providers/ucloud-seedance";
 import { DashScopeImageProvider } from "./providers/dashscope-image";
+import { ComfyUIProvider } from "./providers/comfyui";
 import { getAIProvider, getVideoProvider } from "./index";
 import type { AIProvider, VideoProvider } from "./types";
 
@@ -16,6 +17,10 @@ interface ProviderConfig {
   apiKey: string;
   secretKey?: string;
   modelId: string;
+  /** ComfyUI only: workflow template (API-format JSON) for image generation. */
+  workflow?: string;
+  /** ComfyUI only: workflow template (API-format JSON) for video generation. */
+  workflowVideo?: string;
 }
 
 export interface ModelConfigPayload {
@@ -53,6 +58,14 @@ export function createAIProvider(config: ProviderConfig, uploadDir?: string): AI
         apiKey: config.apiKey,
         baseUrl: config.baseUrl,
         model: config.modelId,
+        ...(uploadDir && { uploadDir }),
+      });
+    case "comfyui":
+      return new ComfyUIProvider({
+        apiKey: config.apiKey,
+        baseUrl: config.baseUrl,
+        model: config.modelId,
+        workflow: config.workflow,
         ...(uploadDir && { uploadDir }),
       });
     default:
@@ -96,6 +109,14 @@ export function createVideoProvider(config: ProviderConfig, uploadDir?: string):
         apiKey: config.apiKey,
         baseUrl: config.baseUrl,
         model: config.modelId,
+        ...(uploadDir && { uploadDir }),
+      });
+    case "comfyui":
+      return new ComfyUIProvider({
+        apiKey: config.apiKey,
+        baseUrl: config.baseUrl,
+        model: config.modelId,
+        workflow: config.workflowVideo ?? config.workflow,
         ...(uploadDir && { uploadDir }),
       });
     default:

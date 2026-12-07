@@ -1,0 +1,392 @@
+import type {
+  AIProvider,
+  TextOptions,
+  ImageOptions,
+  VideoProvider,
+  VideoGenerateParams,
+  VideoGenerateResult,
+} from "../types";
+import fs from "node:fs";
+import path from "node:path";
+import { id as genId } from "@/lib/id";
+
+/**
+ * ComfyUI provider.
+ *
+ * ComfyUI is a local/remote node graph engine. There is no "model API": you
+ * submit a workflow graph (the API-format JSON exported from the ComfyUI UI),
+ * ComfyUI runs it, and the artifacts show up in the run history.
+ *
+ * Flow:
+ *   1. take the configured workflow template (API-format JSON)
+ *   2. substitute {{placeholders}} with this call's values
+ *   3. POST {baseUrl}/prompt  -> prompt_id
+ *   4. poll {baseUrl}/history/{prompt_id} until the run finishes
+ *   5. download the produced files through {baseUrl}/view and store them locally
+ *
+ * The last step matters: ComfyUI cleans its output folder, so the URL is not
+ * a durable asset. Everything is copied into the local upload dir first.
+ */
+
+export interface ComfyUIProviderParams {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  uploadDir?: string;
+  /** Workflow template (API-format JSON). Image workflow. */
+  workflow?: string;
+  /** Workflow template (API-format JSON). Video workflow. */
+  workflowVideo?: string;
+  /** Poll interval in ms. */
+  pollIntervalMs?: number;
+  /** Max wait time in ms. */
+  timeoutMs?: number;
+}
+
+export const DEFAULT_COMFYUI_BASE_URL = "http://127.0.0.1:8188";
+
+// ── Pure helpers (exported for tests) ───────────────────────────────────────
+
+/**
+ * Replace `{{key}}` placeholders in a workflow template.
+ * Unknown placeholders are left untouched so a broken template fails loudly
+ * inside ComfyUI instead of silently losing a value.
+ */
+export function applyTemplatePlaceholders(
+  template: string,
+  vars: Record<string, string | number | undefined>
+): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (match, key: string) => {
+    const value = vars[key];
+    if (value === undefined || value === null) return match;
+    return String(value);
+  });
+}
+
+export interface Dimensions {
+  width: number;
+  height: number;
+}
+
+/**
+ * Resolve pixel dimensions from an explicit size ("1024x1024") or an aspect
+ * ratio ("16:9"). Falls back to 1024x1024.
+ */
+export function resolveDimensions(size?: string, aspectRatio?: string): Dimensions {
+  if (size) {
+    const match = /^\s*(\d+)\s*[x*×]\s*(\d+)\s*$/i.exec(size);
+    if (match) {
+      return { width: Number(match[1]), height: Number(match[2]) };
+    }
+  }
+  if (aspectRatio) {
+    const ratio = ASPECT_RATIOS[aspectRatio];
+    if (ratio) return ratio;
+  }
+  return { width: 1024, height: 1024 };
+}
+
+export const ASPECT_RATIOS: Record<string, Dimensions> = {
+  "1:1": { width: 1024, height: 1024 },
+  "16:9": { width: 1344, height: 768 },
+  "9:16": { width: 768, height: 1344 },
+  "4:3": { width: 1152, height: 864 },
+  "3:4": { width: 864, height: 1152 },
+  "3:2": { width: 1216, height: 832 },
+  "2:3": { width: 832, height: 1216 },
+};
+
+export interface ComfyUIOutputFile {
+  filename: string;
+  subfolder: string;
+  type: string;
+}
+
+interface ComfyUIHistoryEntry {
+  outputs?: Record<string, { images?: ComfyUIOutputFile[]; gifs?: ComfyUIOutputFile[] }>;
+  status?: { completed?: boolean; messages?: unknown[] };
+}
+
+/**
+ * Collect every artifact produced by a finished ComfyUI run.
+ * `gifs` holds video outputs (VideoHelperSuite writes them there),
+ * `images` holds still frames and image outputs.
+ */
+export function collectOutputFiles(
+  history: Record<string, ComfyUIHistoryEntry>,
+): ComfyUIOutputFile[] {
+  const files: ComfyUIOutputFile[] = [];
+  for (const entry of Object.values(history ?? {})) {
+    for (const output of Object.values(entry.outputs ?? {})) {
+      for (const file of output.gifs ?? []) files.push(file);
+      for (const file of output.images ?? []) files.push(file);
+    }
+  }
+  return files;
+}
+
+const VIDEO_EXTENSIONS = [".mp4", ".webm", ".gif", ".mov"];
+
+export function isVideoFile(filename: string): boolean {
+  const lower = filename.toLowerCase();
+  return VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+export function pickVideoFile(files: ComfyUIOutputFile[]): ComfyUIOutputFile | undefined {
+  return files.find((f) => isVideoFile(f.filename));
+}
+
+export function pickImageFile(files: ComfyUIOutputFile[]): ComfyUIOutputFile | undefined {
+  return files.find((f) => !isVideoFile(f.filename));
+}
+
+// ── Provider ────────────────────────────────────────────────────────────────
+
+export class ComfyUIProvider implements AIProvider, VideoProvider {
+  private apiKey: string;
+  private baseUrl: string;
+  private model: string;
+  private uploadDir: string;
+  private workflow?: string;
+  private workflowVideo?: string;
+  private pollIntervalMs: number;
+  private timeoutMs: number;
+
+  constructor(params?: ComfyUIProviderParams) {
+    this.apiKey = params?.apiKey || "";
+    this.baseUrl = (params?.baseUrl || process.env.COMFYUI_BASE_URL || DEFAULT_COMFYUI_BASE_URL).replace(
+      /\/+$/,
+      "",
+    );
+    this.model = params?.model || process.env.COMFYUI_MODEL || "";
+    this.uploadDir = params?.uploadDir || process.env.UPLOAD_DIR || "./uploads";
+    this.workflow = params?.workflow || process.env.COMFYUI_WORKFLOW || "";
+    this.workflowVideo =
+      params?.workflowVideo || process.env.COMFYUI_WORKFLOW_VIDEO || this.workflow;
+    this.pollIntervalMs = params?.pollIntervalMs ?? 2000;
+    this.timeoutMs = params?.timeoutMs ?? 15 * 60 * 1000;
+  }
+
+  async generateText(_prompt: string, _options?: TextOptions): Promise<string> {
+    throw new Error("ComfyUI workflows do not produce text output");
+  }
+
+  async generateImage(prompt: string, options?: ImageOptions): Promise<string> {
+    const template = this.workflow;
+    if (!template) {
+      throw new Error(
+        "ComfyUI: no workflow template configured. Set one in Settings > Image models > ComfyUI.",
+      );
+    }
+
+    const dims = resolveDimensions(options?.size, options?.aspectRatio);
+    const refs = options?.referenceImages ?? [];
+    const uploadedRefs = await this.uploadImages(refs);
+
+    const vars: Record<string, string | number | undefined> = {
+      prompt,
+      negative_prompt: "",
+      seed: Math.floor(Math.random() * 2 ** 31),
+      width: dims.width,
+      height: dims.height,
+      model: this.model,
+      checkpoint: this.model,
+      filename_prefix: `acb_${genId()}`,
+    };
+    uploadedRefs.forEach((ref, index) => {
+      vars[`ref_${index}`] = ref;
+      vars[`reference_${index}`] = ref;
+    });
+
+    const graph = this.buildGraph(template, vars);
+    const promptId = await this.queue(graph);
+    const files = await this.waitForOutputs(promptId);
+    const image = pickImageFile(files);
+    if (!image) {
+      throw new Error("ComfyUI: the workflow produced no image output");
+    }
+    return this.downloadTo(image, "images");
+  }
+
+  async generateVideo(params: VideoGenerateParams): Promise<VideoGenerateResult> {
+    const template = this.workflowVideo;
+    if (!template) {
+      throw new Error(
+        "ComfyUI: no video workflow template configured. Set one in Settings > Video models > ComfyUI.",
+      );
+    }
+
+    const dims = resolveDimensions(undefined, params.ratio);
+    const uploadedRefs = await this.uploadImages(params.referenceImages ?? []);
+
+    const vars: Record<string, string | number | undefined> = {
+      prompt: params.prompt,
+      negative_prompt: "",
+      seed: Math.floor(Math.random() * 2 ** 31),
+      width: dims.width,
+      height: dims.height,
+      duration: params.duration,
+      model: this.model,
+      checkpoint: this.model,
+      filename_prefix: `acb_${genId()}`,
+    };
+
+    if ("firstFrame" in params && params.firstFrame) {
+      const uploaded = await this.uploadImages([params.firstFrame]);
+      vars.first_frame = uploaded[0];
+      vars.initial_image = uploaded[0];
+    }
+    if ("lastFrame" in params && params.lastFrame) {
+      const uploaded = await this.uploadImages([params.lastFrame]);
+      vars.last_frame = uploaded[0];
+    }
+    if ("initialImage" in params && params.initialImage) {
+      const uploaded = await this.uploadImages([params.initialImage]);
+      vars.initial_image = uploaded[0];
+      vars.first_frame = uploaded[0];
+    }
+    uploadedRefs.forEach((ref, index) => {
+      vars[`ref_${index}`] = ref;
+      vars[`reference_${index}`] = ref;
+    });
+
+    const graph = this.buildGraph(template, vars);
+    const promptId = await this.queue(graph);
+    const files = await this.waitForOutputs(promptId);
+    const video = pickVideoFile(files);
+    if (!video) {
+      throw new Error("ComfyUI: the workflow produced no video output");
+    }
+    const filePath = await this.downloadTo(video, "videos");
+
+    const lastFrame = files.find((f) => !isVideoFile(f.filename));
+    const lastFrameUrl = lastFrame ? await this.downloadTo(lastFrame, "images") : undefined;
+
+    return { filePath, lastFrameUrl };
+  }
+
+  // ── internals ─────────────────────────────────────────────────────────────
+
+  private buildGraph(
+    template: string,
+    vars: Record<string, string | number | undefined>,
+  ): Record<string, unknown> {
+    const rendered = applyTemplatePlaceholders(template, vars);
+    try {
+      const graph = JSON.parse(rendered);
+      if (!graph || typeof graph !== "object") {
+        throw new Error("workflow template is not a JSON object");
+      }
+      return graph as Record<string, unknown>;
+    } catch (err) {
+      throw new Error(
+        `ComfyUI: invalid workflow template JSON (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
+  private async queue(graph: Record<string, unknown>): Promise<string> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
+
+    const res = await fetch(`${this.baseUrl}/prompt`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prompt: graph, client_id: `acb_${genId()}` }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`ComfyUI /prompt failed: ${res.status} ${text}`);
+    }
+
+    const json = (await res.json()) as { prompt_id?: string; error?: unknown };
+    if (!json.prompt_id) {
+      throw new Error(`ComfyUI /prompt returned no prompt_id: ${JSON.stringify(json)}`);
+    }
+    return json.prompt_id;
+  }
+
+  private async waitForOutputs(promptId: string): Promise<ComfyUIOutputFile[]> {
+    const deadline = Date.now() + this.timeoutMs;
+    for (;;) {
+      const res = await fetch(`${this.baseUrl}/history/${promptId}`, {
+        headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+      });
+      if (!res.ok) {
+        throw new Error(`ComfyUI /history failed: ${res.status}`);
+      }
+      const history = (await res.json()) as Record<string, ComfyUIHistoryEntry>;
+      const entry = history?.[promptId];
+      if (entry) {
+        const files = collectOutputFiles(history);
+        if (files.length > 0) return files;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`ComfyUI: timed out after ${this.timeoutMs}ms waiting for ${promptId}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.pollIntervalMs));
+    }
+  }
+
+  /** Upload local images so the workflow can reference them as [input] files. */
+  private async uploadImages(filePaths: string[]): Promise<string[]> {
+    const uploaded: string[] = [];
+    for (const filePath of filePaths) {
+      if (!filePath) continue;
+      if (/^https?:\/\//i.test(filePath)) {
+        uploaded.push(filePath);
+        continue;
+      }
+      if (!fs.existsSync(filePath)) {
+        throw new Error(`ComfyUI: reference image not found: ${filePath}`);
+      }
+      const buffer = fs.readFileSync(filePath);
+      const form = new FormData();
+      form.append(
+        "image",
+        new Blob([new Uint8Array(buffer)]),
+        path.basename(filePath),
+      );
+      form.append("type", "input");
+      form.append("overwrite", "true");
+      const res = await fetch(`${this.baseUrl}/upload/image`, {
+        method: "POST",
+        headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        body: form,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`ComfyUI /upload/image failed: ${res.status} ${text}`);
+      }
+      const json = (await res.json()) as { name?: string; subfolder?: string };
+      if (!json.name) {
+        throw new Error(`ComfyUI /upload/image returned no name: ${JSON.stringify(json)}`);
+      }
+      uploaded.push(json.subfolder ? `${json.subfolder}/${json.name}` : json.name);
+    }
+    return uploaded;
+  }
+
+  /** Download a produced artifact and store it under the local upload dir. */
+  private async downloadTo(file: ComfyUIOutputFile, kind: "images" | "videos"): Promise<string> {
+    const params = new URLSearchParams({
+      filename: file.filename,
+      subfolder: file.subfolder ?? "",
+      type: file.type ?? "output",
+    });
+    const res = await fetch(`${this.baseUrl}/view?${params.toString()}`, {
+      headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+    });
+    if (!res.ok) {
+      throw new Error(`ComfyUI /view failed: ${res.status}`);
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const ext = path.extname(file.filename) || (kind === "videos" ? ".mp4" : ".png");
+    const dir = path.join(this.uploadDir, kind);
+    fs.mkdirSync(dir, { recursive: true });
+    const filepath = path.join(dir, `${genId()}${ext}`);
+    fs.writeFileSync(filepath, buffer);
+    return filepath;
+  }
+}

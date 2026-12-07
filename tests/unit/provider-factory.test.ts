@@ -2,8 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createAIProvider, createVideoProvider } from "@/lib/ai/provider-factory";
 
-const TEXT_PROTOCOLS = ["openai", "gemini", "kling", "dashscope"];
-const VIDEO_PROTOCOLS = ["seedance", "gemini", "kling", "wan", "ucloud-seedance"];
+const TEXT_PROTOCOLS = ["openai", "gemini", "kling", "dashscope", "comfyui"];
+const VIDEO_PROTOCOLS = ["seedance", "gemini", "kling", "wan", "ucloud-seedance", "comfyui"];
 
 describe("provider factory", () => {
   it("builds a text provider for every supported protocol", () => {

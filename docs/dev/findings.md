@@ -63,3 +63,19 @@
   → **本机不适合新增依赖**，优先零依赖方案。
 - **批量生成 6 处裸 Promise.all**（generate/route.ts:1558,1966,2162,2490,2991,3816），
   并发上限应可配置（BATCH_CONCURRENCY_LIMIT，默认 3），因为不同供应商限流阈值差别很大。
+
+
+## ComfyUI 接入要点（2026-12-07 追加）
+
+- **ComfyUI 没有"模型 API"，只有工作流**：提交 API 格式的 workflow graph 到 `POST /prompt`，
+  拿 prompt_id，再轮询 `GET /history/{prompt_id}`，产物通过 `GET /view?filename=&subfolder=&type=` 取。
+- **产物 URL 不持久**：ComfyUI 会清理 output 目录，必须下载到本地 uploads 再入库（否则引用图会失效）。
+- **视频产物在 `gifs` 字段**：VideoHelperSuite 类的节点把 mp4/webm 写在 outputs[].gifs，
+  不是 outputs[].images；截图帧才在 images。
+- **参考图要先上传**：`POST /upload/image`（multipart，type=input），
+  拿到 name 后在工作流里用 `"name [input]"` 引用。
+- **模板注入用占位符**：`{{prompt}}` `{{negative_prompt}}` `{{seed}}` `{{width}}` `{{height}}`
+  `{{first_frame}}` `{{last_frame}}` `{{initial_image}}` `{{ref_0}}`…，
+  未知占位符保持原样（宁可让 ComfyUI 报错，也不要静默丢值）。
+- **可以用假服务做端到端测试**：起一个本地 http 服务模拟 /prompt /history /view /upload/image，
+  就能在不依赖 BOSS 的 ComfyUI 机器的情况下验证整条链路。
