@@ -62,6 +62,22 @@ provider 会自动识别并转换：
   建议先把 `{{width}}`/`{{height}}`/`{{length}}` 压到 512×288 / 25 帧跑通链路。
 - **出图更吃配置**：Qwen-Image 2.1 Turbo 这类小模型才适合批量角色四视图。
 
+## 5.1 Qwen-Image 2.1 Turbo 的三个硬约束（实测踩出来的）
+
+```
+CLIPLoader      clip_name = qwen3vl_8b_int8_convrot.safetensors  # 不能用 qwen_0.6b
+                type      = qwen_image
+TextEncodeQwenImage21  -> KSampler.positive = [4,0] / negative = [4,1] / latent_image = [4,2]
+KSampler        cfg = 1.0, sampler = euler, scheduler = simple, steps = 4（turbo）
+```
+
+1. **文本编码器必须是 8B 那份**：Qwen-Image 的 DiT 期望 4096 维嵌入，
+   用 `qwen_0.6b_ace15`（1024 维）会在 KSampler 里报
+   `expected input with shape [*4096], but got input of size[1, N, 1024]`。
+2. **latent 必须来自文本编码节点的第三个输出**（latent），
+   换成 `EmptySD3LatentImage` 同样报上面的形状错误。
+3. **cfg = 1.0、steps 4**：turbo 模型就是这么训的，cfg 给 4 会糊。
+
 ## 6. 调试
 
 ```bash
