@@ -146,3 +146,14 @@ Node 24 原生支持运行 TypeScript + 内置 test runner，零依赖即可落�
 | 出图（真机） | ✅ 四视图设定图，81.9s → 37s |
 | 视频（真机） | ✅ H3 SLA，75.3s，1152x640 + 音频 |
 | 页面 | ✅ 角色管理页显示四视图参考图 |
+
+
+## 2026-12-07 11:20
+
+### 首尾帧模式接上出品方 H3 工作流
+- 在 minimax-h3-4step-sla.json 基础上加两个 LoadImage，接 MiniMaxH3ImageToVideo 的
+  first_frame / last_frame 可选输入 → 同一份工作流同时覆盖**文生视频**与**首尾帧模式**
+- 真机验证：92.0s 产出 1152x640@24fps + 音频的 2.33s 视频，
+  抽帧确认首尾两帧确实驱动了运动（首帧红熊猫背影 → 尾帧街景前进）
+- 服务端默认视频供应商已切到这份工作流（图像仍是 Qwen-Image 2.1）
+- 设置页模板下拉共 7 个：Qwen-Image 文生图、HyperFlow ×4、MiniMax H3 SLA ×2（文生/首尾帧）
