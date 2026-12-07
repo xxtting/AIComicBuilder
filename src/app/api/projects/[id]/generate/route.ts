@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
+import { resolveStoredModelConfig } from "@/lib/ai/server-model-config";
 
 /** Wrap agent call + validation, returning user-friendly error response on failure */
 async function callAndValidateAgent(
@@ -193,7 +194,21 @@ export async function POST(
     episodeId?: string;
   };
 
-  const { action, payload, modelConfig, episodeId } = body;
+  const { action, payload, modelConfig: requestedModelConfig, episodeId } = body;
+  // Fall back to the server-side configuration when the caller did not send
+  // one (e.g. a request from another device, or a plain API call).
+  const storedConfig = requestedModelConfig
+    ? null
+    : await resolveStoredModelConfig(userId);
+  const modelConfig =
+    requestedModelConfig ??
+    (storedConfig
+      ? {
+          text: storedConfig.text ?? undefined,
+          image: storedConfig.image ?? undefined,
+          video: storedConfig.video ?? undefined,
+        }
+      : undefined);
   console.log(`[Generate] action=${action}, projectId=${projectId}, episodeId=${episodeId || "none"}`);
 
   if (action === "script_outline") {

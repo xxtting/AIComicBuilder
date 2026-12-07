@@ -1,6 +1,7 @@
 "use client";
 
 import { DefaultModelPicker } from "@/components/settings/default-model-picker";
+import { ModelConfigSync } from "@/components/settings/model-config-sync";
 import { ProviderSection } from "@/components/settings/provider-section";
 import { AgentSection } from "@/components/settings/agent-section";
 import { useTranslations } from "next-intl";
@@ -15,6 +16,7 @@ export default function SettingsPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <ModelConfigSync />
       {/* Header */}
       <header className="sticky top-0 z-30 flex h-14 flex-shrink-0 items-center justify-between border-b border-[--border-subtle] bg-white/80 backdrop-blur-xl px-4 lg:px-6">
         <div className="flex items-center gap-3">

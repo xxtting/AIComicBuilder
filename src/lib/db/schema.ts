@@ -390,6 +390,25 @@ export const tasks = sqliteTable("tasks", {
   }),
 });
 
+/**
+ * Server-side copy of the model/provider configuration.
+ *
+ * The browser store (localStorage) stays the editing cache, but the same
+ * configuration is persisted here so it survives a device switch and is
+ * available to server-side code (and to API callers that do not send a
+ * modelConfig in the request body).
+ *
+ * The payload is the serialised model-store state:
+ * { providers: Provider[], defaultTextModel, defaultImageModel, defaultVideoModel }
+ */
+export const userModelSettings = sqliteTable("user_model_settings", {
+  userId: text("user_id").primaryKey(),
+  payload: text("payload").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const agents = sqliteTable("agents", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().default(""),
