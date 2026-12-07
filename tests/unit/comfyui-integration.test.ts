@@ -107,8 +107,10 @@ describe("ComfyUI provider (integration against a fake server)", () => {
     assert.equal(server.submitted.length, 1);
     const graph = server.submitted[0].prompt as Record<string, any>;
     assert.equal(graph["3"].inputs.text, "a red panda");
-    assert.equal(graph["3"].inputs.width, "1344");
-    assert.equal(graph["3"].inputs.height, "768");
+    // placeholders are substituted on the parsed structure, so numeric
+    // placeholders keep their numeric type
+    assert.equal(graph["3"].inputs.width, 1344);
+    assert.equal(graph["3"].inputs.height, 768);
     assert.equal(graph["1"].inputs.ckpt_name, "sd_xl.safetensors");
 
     assert.ok(fs.existsSync(filePath), "the downloaded image should exist on disk");

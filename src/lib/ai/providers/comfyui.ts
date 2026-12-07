@@ -52,6 +52,30 @@ export interface ComfyUIProviderParams {
 
 export const DEFAULT_COMFYUI_BASE_URL = "http://127.0.0.1:8188";
 
+/**
+ * Upper bound for the {{resolution}} placeholder.
+ *
+ * The app asks for large canvases (the character sheet asks for 2560x1440),
+ * but diffusion models have a native sweet spot and a consumer GPU cannot
+ * render 4K. Clamp instead of forwarding the requested size.
+ */
+export const DEFAULT_MAX_RESOLUTION = 1024;
+
+export function resolveMaxResolution(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.COMFYUI_MAX_RESOLUTION;
+  if (!raw || raw.trim() === "") return DEFAULT_MAX_RESOLUTION;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 256) {
+    console.warn(
+      `[comfyui] invalid COMFYUI_MAX_RESOLUTION="${raw}", falling back to ${DEFAULT_MAX_RESOLUTION}`,
+    );
+    return DEFAULT_MAX_RESOLUTION;
+  }
+  return Math.floor(parsed);
+}
+
 // ── Pure helpers (exported for tests) ───────────────────────────────────────
 
 /**
@@ -68,6 +92,48 @@ export function applyTemplatePlaceholders(
     if (value === undefined || value === null) return match;
     return String(value);
   });
+}
+
+/**
+ * Substitute placeholders inside an already-parsed workflow.
+ *
+ * Text-level substitution breaks as soon as a value contains a newline (the
+ * character-sheet prompt is multi-line), because the injected text lands
+ * inside a JSON string literal. Working on the parsed structure keeps the
+ * JSON valid and preserves the type of numeric placeholders such as
+ * {{seed}} or {{width}}.
+ */
+export function substituteInValue(
+  value: unknown,
+  vars: Record<string, string | number | undefined>,
+): unknown {
+  if (typeof value === "string") {
+    const exact = /^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$/.exec(value);
+    if (exact) {
+      const replacement = vars[exact[1]];
+      if (replacement !== undefined && replacement !== null) return replacement;
+      return value;
+    }
+    return value.replace(
+      /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g,
+      (match, key: string) => {
+        const replacement = vars[key];
+        if (replacement === undefined || replacement === null) return match;
+        return String(replacement);
+      },
+    );
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => substituteInValue(item, vars));
+  }
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = substituteInValue(item, vars);
+    }
+    return result;
+  }
+  return value;
 }
 
 export interface Dimensions {
@@ -102,6 +168,41 @@ export const ASPECT_RATIOS: Record<string, Dimensions> = {
   "3:2": { width: 1216, height: 832 },
   "2:3": { width: 832, height: 1216 },
 };
+
+/**
+ * Labels used by ComfyUI's ResolutionSelector node.
+ *
+ * The node takes "16:9 (Widescreen)" rather than "16:9", so a template that
+ * feeds it needs the long form.
+ */
+export const ASPECT_RATIO_LABELS: Record<string, string> = {
+  "1:1": "1:1 (Square)",
+  "2:3": "2:3 (Portrait Photo)",
+  "3:2": "3:2 (Photo)",
+  "3:4": "3:4 (Portrait Standard)",
+  "4:3": "4:3 (Standard)",
+  "9:16": "9:16 (Portrait Widescreen)",
+  "16:9": "16:9 (Widescreen)",
+  "21:9": "21:9 (Ultrawide)",
+};
+
+/** Default target megapixels for templates that use a ResolutionSelector. */
+export const DEFAULT_MEGAPIXELS = 0.7;
+
+export function resolveMegapixels(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.COMFYUI_MEGAPIXELS;
+  if (!raw || raw.trim() === "") return DEFAULT_MEGAPIXELS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    console.warn(
+      `[comfyui] invalid COMFYUI_MEGAPIXELS="${raw}", falling back to ${DEFAULT_MEGAPIXELS}`,
+    );
+    return DEFAULT_MEGAPIXELS;
+  }
+  return parsed;
+}
 
 export interface ComfyUIOutputFile {
   filename: string;
@@ -159,6 +260,8 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
   private pollIntervalMs: number;
   private timeoutMs: number;
   private inputTypesCache: ComfyUIInputTypes | null = null;
+  private maxResolution: number;
+  private megapixels: number;
 
   constructor(params?: ComfyUIProviderParams) {
     this.apiKey = params?.apiKey || "";
@@ -173,6 +276,8 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       params?.workflowVideo || process.env.COMFYUI_WORKFLOW_VIDEO || this.workflow;
     this.pollIntervalMs = params?.pollIntervalMs ?? 2000;
     this.timeoutMs = params?.timeoutMs ?? 15 * 60 * 1000;
+    this.maxResolution = resolveMaxResolution();
+    this.megapixels = resolveMegapixels();
   }
 
   async generateText(_prompt: string, _options?: TextOptions): Promise<string> {
@@ -199,7 +304,12 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       height: dims.height,
       // Some models (e.g. Qwen-Image) take a single "resolution" instead of
       // explicit width/height.
-      resolution: Math.max(dims.width, dims.height),
+      resolution: Math.min(Math.max(dims.width, dims.height), this.maxResolution),
+      aspect_ratio: options?.aspectRatio ?? "16:9",
+      aspect_ratio_label:
+        ASPECT_RATIO_LABELS[options?.aspectRatio ?? "16:9"] ??
+        ASPECT_RATIO_LABELS["16:9"],
+      megapixels: this.megapixels,
       model: this.model,
       checkpoint: this.model,
       filename_prefix: `acb_${genId()}`,
@@ -236,7 +346,12 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       seed: Math.floor(Math.random() * 2 ** 31),
       width: dims.width,
       height: dims.height,
-      resolution: Math.max(dims.width, dims.height),
+      resolution: Math.min(Math.max(dims.width, dims.height), this.maxResolution),
+      aspect_ratio: params.ratio ?? "16:9",
+      aspect_ratio_label:
+        ASPECT_RATIO_LABELS[params.ratio ?? "16:9"] ??
+        ASPECT_RATIO_LABELS["16:9"],
+      megapixels: this.megapixels,
       duration: params.duration,
       // Video models usually work in frames; 24 fps matches the common
       // ComfyUI video templates.
@@ -293,9 +408,8 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     template: string,
     vars: Record<string, string | number | undefined>,
   ): Promise<Record<string, unknown>> {
-    const rendered = applyTemplatePlaceholders(template, vars);
     try {
-      const parsed = JSON.parse(rendered) as unknown;
+      const parsed = substituteInValue(JSON.parse(template), vars) as unknown;
       if (!parsed || typeof parsed !== "object") {
         throw new Error("workflow template is not a JSON object");
       }

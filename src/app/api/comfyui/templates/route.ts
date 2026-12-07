@@ -47,6 +47,14 @@ const TEMPLATES = [
     file: "hyperflow-reference-to-video.json",
     description: "带角色参考图的一致性视频，最多两张参考图。",
   },
+  {
+    id: "minimax-h3-4step-sla",
+    name: "MiniMax H3 4步 SLA（视频，出品方提供）",
+    kind: "video",
+    file: "minimax-h3-4step-sla.json",
+    description:
+      "出品方提供的工作流：H3 SLAAttention 稀疏注意力 + 4 步采样 + 0.7MP，API 格式。",
+  },
 ] as const;
 
 export async function GET() {
