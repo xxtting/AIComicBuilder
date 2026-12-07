@@ -91,7 +91,7 @@ export async function handleShotSplit(task: Task) {
     { systemPrompt, temperature: 0.5 }
   );
 
-  const parsed = JSON.parse(result) as Array<Record<string, unknown>>;
+  const parsed = parseJSONLoose<Array<Record<string, unknown>>>(result, "shot split");
 
   // Handle both formats: scene-grouped array or flat shot array (backwards compat)
   const isSceneGrouped = parsed.length > 0 && Array.isArray((parsed[0] as Record<string, unknown>).shots);
@@ -182,3 +182,4 @@ export async function handleShotSplit(task: Task) {
 
   return { shots: created };
 }
+import { parseJSONLoose } from "@/lib/ai/json-extract";

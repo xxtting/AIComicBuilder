@@ -31,10 +31,10 @@ export async function checkContinuity(
       images: [lastFrameUrl, nextFirstFrameUrl],
     });
 
-    const jsonMatch = result.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return { pass: true, issues: [] };
+    const block = extractJSONBlock(result);
+    if (!block) return { pass: true, issues: [] };
 
-    const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = parseJSONLoose<{ pass?: boolean; issues?: string[] }>(block, "continuity check");
     return {
       pass: parsed.pass ?? true,
       issues: parsed.issues ?? [],
@@ -44,3 +44,4 @@ export async function checkContinuity(
     return { pass: true, issues: [] };
   }
 }
+import { extractJSONBlock, parseJSONLoose } from "@/lib/ai/json-extract";

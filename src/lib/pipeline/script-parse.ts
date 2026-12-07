@@ -6,6 +6,7 @@ import { buildScriptParsePrompt } from "@/lib/ai/prompts/script-parse";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 import { eq } from "drizzle-orm";
 import type { Task } from "@/lib/task-queue";
+import { parseJSONLoose } from "@/lib/ai/json-extract";
 
 export async function handleScriptParse(task: Task) {
   const payload = task.payload as { projectId: string; modelConfig?: ModelConfigPayload; userId?: string };
@@ -29,7 +30,7 @@ export async function handleScriptParse(task: Task) {
     temperature: 0.7,
   });
 
-  const screenplay = JSON.parse(result);
+  const screenplay = parseJSONLoose(result, "script parse");
 
   await db
     .update(projects)

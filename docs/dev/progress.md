@@ -80,3 +80,25 @@ Node 24 原生支持运行 TypeScript + 内置 test runner，零依赖即可落�
 ### 待 BOSS 提供
 - ComfyUI 内网地址（默认填 http://127.0.0.1:8188）
 - 出图 / 出视频的工作流 JSON（API 格式），贴进设置页即可
+
+
+## 2026-12-07 09:45
+
+### 做了什么
+- **LLM 输出容错**（ARCHITECTURE.md 🔴 项）
+  - 新增 `src/lib/ai/json-extract.ts`：
+    - `parseJSONLoose(text, context)`：依次尝试 原文 → 第一个 ```json 围栏 → 第一个配平的 {} / [] 块 → 去控制字符后重试
+    - `extractJSONBlock(text)`：扫描出第一个**配平**的 JSON 块（正确处理字符串里的花括号与转义引号）
+    - `extractFencedBlock(text)` / `stripControlChars(text)`
+  - pipeline 5 处裸 `JSON.parse` 改为容错解析：script-parse、shot-split、character-extract（主解析 + 去重）、
+    continuity-check、video-quality-check
+  - `ai-sdk.ts` 的 `extractJSON` 一并升级 → API 层 10 处 `JSON.parse(extractJSON(...))` 同步受益
+    （原来只在路由层用 fence 清洗，模型加一句寒暄就会整段失败）
+
+### 验证结果
+| 项 | 命令 | 结果 |
+|----|------|------|
+| 单元测试 | pnpm test | ✅ 57 tests / 57 pass / 0 fail |
+| 类型 | pnpm exec tsc --noEmit | ✅ 零报错 |
+| 生产构建 | pnpm build | ✅ Compiled successfully in 25.5s |
+| 服务 | 本地 / 内网 | ✅ 均 200 |

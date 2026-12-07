@@ -44,7 +44,10 @@ export async function handleCharacterExtract(task: Task) {
     { systemPrompt, temperature: 0.5 }
   );
 
-  const parsed = JSON.parse(result);
+  const parsed = parseJSONLoose<ExtractedChar[] | { characters?: ExtractedChar[]; relationships?: ExtractedRelation[] }>(
+    result,
+    "character extract",
+  );
 
   // Support both formats: new { characters, relationships } and legacy array
   let extracted: ExtractedChar[];
@@ -77,7 +80,7 @@ export async function handleCharacterExtract(task: Task) {
           `Existing characters: ${JSON.stringify(existingNames)}\n\nNewly extracted characters: ${JSON.stringify(extracted.map(c => c.name))}\n\nReturn a JSON array of ONLY the truly new character names that are NOT variants or aliases of existing characters. Consider nicknames, shortened names, and honorific variations as the same character.`,
           { systemPrompt: "You are a character deduplication assistant. Return only a JSON array of strings.", temperature: 0 }
         );
-        const newNames = new Set(JSON.parse(dedupeResult) as string[]);
+        const newNames = new Set(parseJSONLoose<string[]>(dedupeResult, "character dedupe"));
         newCharacters = extracted.filter((c) => newNames.has(c.name));
       } catch (dedupeErr) {
         console.warn("[CharacterExtract] Deduplication failed, inserting all:", dedupeErr);
@@ -139,3 +142,4 @@ export async function handleCharacterExtract(task: Task) {
 
   return { characters: created };
 }
+import { parseJSONLoose } from "@/lib/ai/json-extract";

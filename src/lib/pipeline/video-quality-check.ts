@@ -35,13 +35,16 @@ export async function checkVideoQuality(
       images,
     });
 
-    // Try to parse JSON from result (handle markdown code blocks)
-    const jsonMatch = result.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return { pass: true, score: 100, issues: [] };
+    // Tolerate markdown code blocks and chatty preambles around the JSON
+    const block = extractJSONBlock(result);
+    if (!block) return { pass: true, score: 100, issues: [] };
 
-    const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = parseJSONLoose<{ pass?: boolean; score?: number; issues?: string[] }>(
+      block,
+      "video quality check",
+    );
     return {
-      pass: parsed.pass ?? parsed.score >= 60,
+      pass: parsed.pass ?? (parsed.score ?? 0) >= 60,
       score: parsed.score ?? 0,
       issues: parsed.issues ?? [],
     };
@@ -50,3 +53,4 @@ export async function checkVideoQuality(
     return { pass: true, score: 100, issues: [] };
   }
 }
+import { extractJSONBlock, parseJSONLoose } from "@/lib/ai/json-extract";
