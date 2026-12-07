@@ -63,6 +63,22 @@ const TEMPLATES = [
     description:
       "在出品方工作流上加两个 LoadImage，分别喂给 first_frame / last_frame，对应漫剧「首尾帧模式」。",
   },
+  {
+    id: "qwen-image-2.1-t2i-gguf",
+    name: "Qwen-Image 2.1 T2I GGUF（出品方版，需 Q6_K 模型）",
+    kind: "image",
+    file: "qwen-image-2.1-t2i-gguf.json",
+    description:
+      "出品方提供的出图工作流（UI 格式），需要 qwen-image-2.1-Q6_K.gguf 与 qwen3vl_8b_bf16.safetensors。",
+  },
+  {
+    id: "qwen-image-2.1-t2i-gguf-local",
+    name: "Qwen-Image 2.1 T2I GGUF（出品方结构 · 本机模型）",
+    kind: "image",
+    file: "qwen-image-2.1-t2i-gguf-local.json",
+    description:
+      "与出品方工作流同结构，只把模型换成 192.168.0.33 这台上已有的 turbo-Q8_0 + qwen3vl_8b_int8_convrot。",
+  },
 ] as const;
 
 export async function GET() {

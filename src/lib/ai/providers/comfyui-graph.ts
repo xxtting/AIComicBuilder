@@ -147,6 +147,17 @@ export function convertUItoAPI(
       ? [...(node.widgets_values as unknown[])]
       : [];
 
+    // Newer ComfyUI exports carry `widgets_values_named`, which maps every
+    // widget to its input name. The positional order of `widgets_values` does
+    // NOT always follow the INPUT_TYPES order (dynamic combo widgets such as
+    // SaveImageAdvanced's "format.bit_depth" / "format.input_color_space"
+    // are interleaved differently), so named values must win when present.
+    const named = (node.widgets_values_named ?? null) as Record<
+      string,
+      unknown
+    > | null;
+    const specByName = new Map<string, unknown>(ordered);
+
     const inputs: Record<string, unknown> = {};
 
     // 1) connections
@@ -158,19 +169,31 @@ export function convertUItoAPI(
       if (link) inputs[name] = [String(link.originId), link.originSlot];
     }
 
-    // 2) widget values, in INPUT_TYPES order
-    let cursor = 0;
-    for (const [name, rawSpec] of ordered) {
-      if (inputs[name] !== undefined) continue;
-      if (isLinkInput(rawSpec)) continue;
-      if (cursor >= widgets.length) continue;
-      const value = widgets[cursor++];
-      if (value === undefined) continue;
-      inputs[name] = value;
-      const config = specConfig(rawSpec);
-      if (config && config.control_after_generate) {
-        // seeds carry an extra "control after generate" widget that is not an input
-        cursor++;
+    if (named && typeof named === "object") {
+      // 2a) named widget values: exact, no guessing
+      for (const [name, value] of Object.entries(named)) {
+        if (name === "control_after_generate") continue;
+        if (inputs[name] !== undefined) continue;
+        const base = name.split(".")[0];
+        const baseSpec = specByName.get(base);
+        if (baseSpec !== undefined && isLinkInput(baseSpec)) continue;
+        inputs[name] = value;
+      }
+    } else {
+      // 2b) positional widget values, in INPUT_TYPES order
+      let cursor = 0;
+      for (const [name, rawSpec] of ordered) {
+        if (inputs[name] !== undefined) continue;
+        if (isLinkInput(rawSpec)) continue;
+        if (cursor >= widgets.length) continue;
+        const value = widgets[cursor++];
+        if (value === undefined) continue;
+        inputs[name] = value;
+        const config = specConfig(rawSpec);
+        if (config && config.control_after_generate) {
+          // seeds carry an extra "control after generate" widget that is not an input
+          cursor++;
+        }
       }
     }
 
