@@ -9,6 +9,13 @@ import type {
 import fs from "node:fs";
 import path from "node:path";
 import { id as genId } from "@/lib/id";
+import {
+  convertUItoAPI,
+  isAPIGraph,
+  isUIGraph,
+  type ComfyUIGraph,
+  type ComfyUIInputTypes,
+} from "./comfyui-graph";
 
 /**
  * ComfyUI provider.
@@ -151,6 +158,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
   private workflowVideo?: string;
   private pollIntervalMs: number;
   private timeoutMs: number;
+  private inputTypesCache: ComfyUIInputTypes | null = null;
 
   constructor(params?: ComfyUIProviderParams) {
     this.apiKey = params?.apiKey || "";
@@ -189,6 +197,9 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       seed: Math.floor(Math.random() * 2 ** 31),
       width: dims.width,
       height: dims.height,
+      // Some models (e.g. Qwen-Image) take a single "resolution" instead of
+      // explicit width/height.
+      resolution: Math.max(dims.width, dims.height),
       model: this.model,
       checkpoint: this.model,
       filename_prefix: `acb_${genId()}`,
@@ -198,7 +209,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       vars[`reference_${index}`] = ref;
     });
 
-    const graph = this.buildGraph(template, vars);
+    const graph = await this.buildGraph(template, vars);
     const promptId = await this.queue(graph);
     const files = await this.waitForOutputs(promptId);
     const image = pickImageFile(files);
@@ -225,7 +236,11 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       seed: Math.floor(Math.random() * 2 ** 31),
       width: dims.width,
       height: dims.height,
+      resolution: Math.max(dims.width, dims.height),
       duration: params.duration,
+      // Video models usually work in frames; 24 fps matches the common
+      // ComfyUI video templates.
+      length: Math.max(1, Math.round(params.duration * 24)),
       model: this.model,
       checkpoint: this.model,
       filename_prefix: `acb_${genId()}`,
@@ -250,7 +265,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       vars[`reference_${index}`] = ref;
     });
 
-    const graph = this.buildGraph(template, vars);
+    const graph = await this.buildGraph(template, vars);
     const promptId = await this.queue(graph);
     const files = await this.waitForOutputs(promptId);
     const video = pickVideoFile(files);
@@ -267,22 +282,51 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
 
   // ── internals ─────────────────────────────────────────────────────────────
 
-  private buildGraph(
+  /**
+   * Render the template and make sure it ends up in API format.
+   *
+   * Templates exported from the ComfyUI UI are in UI format; they are
+   * converted with the server's own /object_info so widget names and
+   * connection types line up.
+   */
+  private async buildGraph(
     template: string,
     vars: Record<string, string | number | undefined>,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
     const rendered = applyTemplatePlaceholders(template, vars);
     try {
-      const graph = JSON.parse(rendered);
-      if (!graph || typeof graph !== "object") {
+      const parsed = JSON.parse(rendered) as unknown;
+      if (!parsed || typeof parsed !== "object") {
         throw new Error("workflow template is not a JSON object");
       }
-      return graph as Record<string, unknown>;
+      if (isUIGraph(parsed)) {
+        const inputTypes = await this.fetchInputTypes();
+        return convertUItoAPI(parsed as ComfyUIGraph, inputTypes) as unknown as Record<string, unknown>;
+      }
+      if (!isAPIGraph(parsed)) {
+        throw new Error("workflow template is neither API format nor UI format");
+      }
+      return parsed as Record<string, unknown>;
     } catch (err) {
       throw new Error(
         `ComfyUI: invalid workflow template JSON (${err instanceof Error ? err.message : String(err)})`,
       );
     }
+  }
+
+  /** /object_info tells us which inputs are widgets and which are links. */
+  private async fetchInputTypes(): Promise<ComfyUIInputTypes> {
+    if (this.inputTypesCache) return this.inputTypesCache;
+    const res = await fetch(`${this.baseUrl}/object_info`, {
+      headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+    });
+    if (!res.ok) {
+      throw new Error(
+        `ComfyUI /object_info failed: ${res.status} (needed to convert a UI-format workflow)`,
+      );
+    }
+    this.inputTypesCache = (await res.json()) as ComfyUIInputTypes;
+    return this.inputTypesCache;
   }
 
   private async queue(graph: Record<string, unknown>): Promise<string> {

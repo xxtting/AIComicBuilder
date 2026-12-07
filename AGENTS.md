@@ -56,7 +56,7 @@ Conventional Commits，type 用英文：feat: / fix: / docs: / chore: / refactor
 ## 7. 验证三闸门（每个 phase 完成前必过）
 
     pnpm exec tsc --noEmit   # 1. 类型
-    pnpm lint               # 2. lint
+    pnpm lint               # 2. lint（上游本身有 18 个既有 error，要求：不新增）
     pnpm build              # 3. 生产构建
     pnpm test               # 4. 单元测试（Node 内置 runner，零新增依赖）
 

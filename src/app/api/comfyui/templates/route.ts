@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import fs from "node:fs";
+import path from "node:path";
+
+/**
+ * Bundled starter workflows for the ComfyUI provider.
+ *
+ * They are plain files under templates/comfyui so users do not have to hunt
+ * for a workflow JSON: pick one here and it lands in the provider form.
+ * Placeholders ({{prompt}}, {{width}}, ...) are filled in at request time.
+ */
+const TEMPLATES = [
+  {
+    id: "qwen-image-2.1-turbo",
+    name: "Qwen-Image 2.1 Turbo (文生图)",
+    kind: "image",
+    file: "qwen-image-2.1-turbo.json",
+    description:
+      "GGUF 版 Qwen-Image 2.1 Turbo，需要 models/diffusion_models 下的 .gguf、qwen_image 的 VAE 与 CLIP。",
+  },
+  {
+    id: "hyperflow-t2v",
+    name: "HyperFlow H3 Flash 文生视频",
+    kind: "video",
+    file: "hyperflow-text-to-video.json",
+    description:
+      "MiniMax H3 Flash 文生视频，UI 格式模板（运行时会自动转成 API 格式）。",
+  },
+  {
+    id: "hyperflow-i2v",
+    name: "HyperFlow H3 Flash 图生视频",
+    kind: "video",
+    file: "hyperflow-image-to-video.json",
+    description: "单张首帧驱动的图生视频，对应漫剧「参考图模式」。",
+  },
+  {
+    id: "hyperflow-flf2v",
+    name: "HyperFlow H3 Flash 首尾帧生视频",
+    kind: "video",
+    file: "hyperflow-first-last-frame-to-video.json",
+    description: "首帧 + 尾帧驱动的视频，对应漫剧「首尾帧模式」。",
+  },
+  {
+    id: "hyperflow-ref2v",
+    name: "HyperFlow H3 Flash 角色参考生视频",
+    kind: "video",
+    file: "hyperflow-reference-to-video.json",
+    description: "带角色参考图的一致性视频，最多两张参考图。",
+  },
+] as const;
+
+export async function GET() {
+  const dir = path.join(process.cwd(), "templates", "comfyui");
+  const templates = TEMPLATES.map((t) => {
+    try {
+      const workflow = fs.readFileSync(path.join(dir, t.file), "utf8");
+      return { id: t.id, name: t.name, kind: t.kind, description: t.description, workflow };
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+
+  return NextResponse.json({ templates });
+}

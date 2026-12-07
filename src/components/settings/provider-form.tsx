@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -66,9 +66,37 @@ export function ProviderForm({ provider }: ProviderFormProps) {
   const [showKey, setShowKey] = useState(false);
   const [showSecretKey, setShowSecretKey] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
+  const [templates, setTemplates] = useState<
+    { id: string; name: string; kind: string; description: string; workflow: string }[]
+  >([]);
+  const [templateId, setTemplateId] = useState("");
 
   const isKling = provider.protocol === "kling";
   const isComfyUI = provider.protocol === "comfyui";
+
+  useEffect(() => {
+    if (!isComfyUI) return;
+    let cancelled = false;
+    fetch("/api/comfyui/templates")
+      .then((res) => (res.ok ? res.json() : { templates: [] }))
+      .then((data) => {
+        if (!cancelled) setTemplates(data.templates ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isComfyUI]);
+
+  function handleLoadTemplate() {
+    const tpl = templates.find((t) => t.id === templateId);
+    if (!tpl) return;
+    if (provider.capability === "video") {
+      updateProvider(provider.id, { workflowVideo: tpl.workflow });
+    } else {
+      updateProvider(provider.id, { workflow: tpl.workflow });
+    }
+  }
 
   async function handleFetchModels() {
     setFetching(true);
@@ -245,6 +273,38 @@ export function ProviderForm({ provider }: ProviderFormProps) {
       {/* ComfyUI: workflow templates */}
       {isComfyUI && (
         <div className="space-y-4 rounded-xl border border-[--border-subtle] p-3">
+          <div className="flex items-end gap-2">
+            <div className="flex-1 space-y-1.5">
+              <Label className="text-xs">载入内置模板</Label>
+              <select
+                value={templateId}
+                onChange={(e) => setTemplateId(e.target.value)}
+                className="w-full rounded-xl border border-[--border-subtle] bg-white px-3.5 py-2.5 text-sm text-[--text-primary] outline-none focus-visible:border-primary/50"
+              >
+                <option value="">选择一个工作流…</option>
+                {templates
+                  .filter((t) =>
+                    provider.capability === "video"
+                      ? t.kind === "video"
+                      : t.kind === "image",
+                  )
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleLoadTemplate}
+              disabled={!templateId}
+            >
+              载入
+            </Button>
+          </div>
           <p className="text-xs text-[--text-muted]">
             粘贴 ComfyUI 导出的 API 格式工作流 JSON。可用占位符：
             {"{{prompt}}"} {"{{negative_prompt}}"} {"{{seed}}"} {"{{width}}"} {"{{height}}"}
