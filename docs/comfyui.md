@@ -74,8 +74,9 @@ KSampler        cfg = 1.0, sampler = euler, scheduler = simple, steps = 4（turb
 1. **文本编码器必须是 8B 那份**：Qwen-Image 的 DiT 期望 4096 维嵌入，
    用 `qwen_0.6b_ace15`（1024 维）会在 KSampler 里报
    `expected input with shape [*4096], but got input of size[1, N, 1024]`。
-2. **latent 必须来自文本编码节点的第三个输出**（latent），
-   换成 `EmptySD3LatentImage` 同样报上面的形状错误。
+2. **latent 来源两种都行**：取 `TextEncodeQwenImage21` 的第三个输出（latent）可以，
+   用 `EmptySD3LatentImage` 也可以——真机两种都成功出过图。
+   之前那个形状错误完全由第 1 条引起（文本编码器维度不对），不是 latent 的问题。
 3. **cfg = 1.0、steps 4**：turbo 模型就是这么训的，cfg 给 4 会糊。
 
 ## 6. 调试
