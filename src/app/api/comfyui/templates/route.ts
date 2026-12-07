@@ -55,6 +55,14 @@ const TEMPLATES = [
     description:
       "出品方提供的工作流：H3 SLAAttention 稀疏注意力 + 4 步采样 + 0.7MP，API 格式。",
   },
+  {
+    id: "minimax-h3-4step-sla-flf2v",
+    name: "MiniMax H3 4步 SLA · 首尾帧（视频）",
+    kind: "video",
+    file: "minimax-h3-4step-sla-flf2v.json",
+    description:
+      "在出品方工作流上加两个 LoadImage，分别喂给 first_frame / last_frame，对应漫剧「首尾帧模式」。",
+  },
 ] as const;
 
 export async function GET() {
