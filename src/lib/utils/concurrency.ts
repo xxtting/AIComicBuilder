@@ -64,3 +64,57 @@ export async function mapWithConcurrencySettled<T, R>(
   }
   return values;
 }
+
+/**
+ * Drop-in replacement for `Promise.all(items.map(fn))` with a concurrency cap.
+ *
+ * - Resolves with the values in input order (same shape as Promise.all).
+ * - If one or more tasks reject, the first rejection is re-thrown after all
+ *   tasks have settled, so no task is left running unattended.
+ */
+export async function mapWithConcurrencyValues<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const settled = await mapWithConcurrency(items, limit, fn);
+  const values: R[] = new Array(settled.length);
+  let firstReason: unknown;
+  let hasFailure = false;
+  for (let i = 0; i < settled.length; i++) {
+    const result = settled[i];
+    if (result.status === "fulfilled") {
+      values[i] = result.value;
+    } else if (!hasFailure) {
+      hasFailure = true;
+      firstReason = result.reason;
+    }
+  }
+  if (hasFailure) throw firstReason;
+  return values;
+}
+
+/** Default number of upstream model calls allowed in flight at once. */
+export const DEFAULT_BATCH_CONCURRENCY_LIMIT = 3;
+
+/**
+ * Resolve the batch concurrency limit from the environment.
+ *
+ * Different providers have very different rate limits (Seedance 5.x allows
+ * 50 IPM, a self-hosted gateway may allow far less), so the cap is
+ * configurable instead of hard-coded.
+ *
+ * @param env environment to read (defaults to process.env)
+ */
+export function getBatchConcurrencyLimit(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.BATCH_CONCURRENCY_LIMIT;
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return DEFAULT_BATCH_CONCURRENCY_LIMIT;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    console.warn(`[concurrency] invalid BATCH_CONCURRENCY_LIMIT="${raw}", falling back to ${DEFAULT_BATCH_CONCURRENCY_LIMIT}`);
+    return DEFAULT_BATCH_CONCURRENCY_LIMIT;
+  }
+  return Math.floor(parsed);
+}

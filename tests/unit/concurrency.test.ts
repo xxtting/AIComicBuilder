@@ -1,8 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_BATCH_CONCURRENCY_LIMIT,
+  getBatchConcurrencyLimit,
   mapWithConcurrency,
   mapWithConcurrencySettled,
+  mapWithConcurrencyValues,
 } from "@/lib/utils/concurrency";
 
 describe("mapWithConcurrency", () => {
@@ -66,5 +69,49 @@ describe("mapWithConcurrencySettled", () => {
       return n;
     });
     assert.deepEqual(res, [1, 3]);
+  });
+});
+
+describe("mapWithConcurrencyValues", () => {
+  it("behaves like Promise.all: values in input order", async () => {
+    const res = await mapWithConcurrencyValues([5, 1, 4], 2, async (n) => {
+      await new Promise((r) => setTimeout(r, n * 10));
+      return n * 2;
+    });
+    assert.deepEqual(res, [10, 2, 8]);
+  });
+
+  it("rethrows the first rejection once every task settled", async () => {
+    let settledCount = 0;
+    await assert.rejects(
+      () =>
+        mapWithConcurrencyValues([1, 2, 3], 2, async (n) => {
+          if (n === 1) throw new Error("first-boom");
+          await new Promise((r) => setTimeout(r, 5));
+          settledCount++;
+          return n;
+        }),
+      /first-boom/
+    );
+    assert.equal(settledCount, 2, "the other tasks should have been awaited");
+  });
+});
+
+describe("getBatchConcurrencyLimit", () => {
+  it("defaults to 3", () => {
+    assert.equal(getBatchConcurrencyLimit({}), DEFAULT_BATCH_CONCURRENCY_LIMIT);
+    assert.equal(DEFAULT_BATCH_CONCURRENCY_LIMIT, 3);
+  });
+
+  it("reads a valid limit from the environment", () => {
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: "5" }), 5);
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: " 2 " }), 2);
+  });
+
+  it("falls back to the default for invalid values", () => {
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: "0" }), 3);
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: "-1" }), 3);
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: "abc" }), 3);
+    assert.equal(getBatchConcurrencyLimit({ BATCH_CONCURRENCY_LIMIT: "" }), 3);
   });
 });

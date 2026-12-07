@@ -6,7 +6,7 @@ meta:
   title: 批量生成并发控制 + 断点续跑
   date: 2026-12-06
   owner: dev-backend
-  status: draft            # draft -> reviewed -> approved -> done
+  status: done             # draft -> reviewed -> approved -> done
   supersedes: null
   related_plan: docs/superpowers/plans/2026-12-06-batch-generation-concurrency.md
 

@@ -5,6 +5,7 @@ import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory } from "@/lib/ai/agent-caller";
+import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
 
 /** Wrap agent call + validation, returning user-friendly error response on failure */
 async function callAndValidateAgent(
@@ -933,8 +934,10 @@ async function handleBatchCharacterImage(
 
   const ai = resolveImageProvider(modelConfig);
 
-  const results = await Promise.all(
-    needImages.map(async (character) => {
+  const results = await mapWithConcurrencyValues(
+    needImages,
+    getBatchConcurrencyLimit(),
+    async (character) => {
       try {
         const prompt = buildCharacterTurnaroundPrompt(character.description || character.name, character.name);
         const imagePath = await ai.generateImage(prompt, {
@@ -958,7 +961,7 @@ async function handleBatchCharacterImage(
         console.error(`[BatchCharacterImage] Error for ${character.name}:`, err);
         return { characterId: character.id, name: character.name, status: "error", error: extractErrorMessage(err) };
       }
-    })
+    }
   );
 
   return NextResponse.json({ results });
@@ -1193,8 +1196,10 @@ async function handleShotSplitStream(
   };
 
   // Process chunks concurrently
-  const chunkResults = await Promise.all(
-    sceneChunks.map(async (chunk, idx) => {
+  const chunkResults = await mapWithConcurrencyValues(
+    sceneChunks,
+    getBatchConcurrencyLimit(),
+    async (chunk, idx) => {
       let prompt = buildShotSplitPrompt(chunk, characterDescriptions, characterVisualHints, undefined, characterPerformanceStyles.length > 0 ? characterPerformanceStyles : undefined);
 
       // Inject character relations (drives on-screen interaction framing)
@@ -1241,7 +1246,7 @@ async function handleShotSplitStream(
         console.error(`[ShotSplit] Chunk ${idx + 1} failed:`, err);
         return [] as ParsedShot[];
       }
-    })
+    }
   );
 
   // Merge and re-sequence
@@ -1555,8 +1560,10 @@ async function handleBatchFrameGenerate(
   let doneCount = 0;
   console.log(`[BatchFrameGenerate] Starting concurrent generation: 0/${total}`);
 
-  const settled = await Promise.allSettled(
-    allShots.map(async (shot) => {
+  const settled = await mapWithConcurrency(
+    allShots,
+    getBatchConcurrencyLimit(),
+    async (shot) => {
       const shotLegacy = allShotsLegacy.get(shot.id);
 
       if (!overwrite && shotLegacy?.firstFrame && shotLegacy?.lastFrame) {
@@ -1666,7 +1673,7 @@ async function handleBatchFrameGenerate(
           error: extractErrorMessage(err),
         };
       }
-    })
+    }
   );
 
   for (const r of settled) {
@@ -1963,8 +1970,10 @@ async function handleBatchVideoGenerate(
     )
   );
 
-  const results = await Promise.all(
-    eligible.map(async (shot): Promise<{ shotId: string; sequence: number; status: "ok" | "error"; videoUrl?: string; error?: string }> => {
+  const results = await mapWithConcurrencyValues(
+    eligible,
+    getBatchConcurrencyLimit(),
+    async (shot): Promise<{ shotId: string; sequence: number; status: "ok" | "error"; videoUrl?: string; error?: string }> => {
       try {
         const shotLegacy = allShotsLegacy.get(shot.id);
         const effectiveDuration = Math.min(shot.duration ?? 10, videoMaxDuration);
@@ -2028,7 +2037,7 @@ async function handleBatchVideoGenerate(
         await db.update(shots).set({ status: "failed" }).where(eq(shots.id, shot.id));
         return { shotId: shot.id, sequence: shot.sequence, status: "error", error: extractErrorMessage(err) };
       }
-    })
+    }
   );
 
   return NextResponse.json({ results });
@@ -2159,8 +2168,10 @@ async function handleBatchSceneFrame(
   );
 
   // Process all shots concurrently
-  const results = await Promise.all(
-    allShots.map(async (shot) => {
+  const results = await mapWithConcurrencyValues(
+    allShots,
+    getBatchConcurrencyLimit(),
+    async (shot) => {
       const refImages = allShotsLegacy.get(shot.id)?.referenceImages ?? [];
       const targets = overwrite
         ? refImages.filter((r) => r.prompt.trim())
@@ -2176,8 +2187,10 @@ async function handleBatchSceneFrame(
       // Scene-only: NO character reference images passed to the image model.
       // But the per-shot `characters` metadata is preserved so downstream
       // video generation knows which characters belong to this shot.
-      const genResults = await Promise.all(
-        targets.map(async (entry) => {
+      const genResults = await mapWithConcurrencyValues(
+        targets,
+        getBatchConcurrencyLimit(),
+        async (entry) => {
           try {
             const imagePath = await imageProvider.generateImage(entry.prompt, {
               quality: "hd",
@@ -2195,7 +2208,7 @@ async function handleBatchSceneFrame(
             console.warn(`[BatchRefImage] Shot ${shot.sequence} ref ${entry.id} failed:`, err);
             return false;
           }
-        })
+        }
       );
 
       const generated = genResults.filter(Boolean).length;
@@ -2206,7 +2219,7 @@ async function handleBatchSceneFrame(
         .where(eq(shots.id, shot.id));
 
       return { shotId: shot.id, sequence: shot.sequence, status: "ok" as const, generated };
-    })
+    }
   );
 
   return NextResponse.json({ results });
@@ -2487,8 +2500,10 @@ async function handleBatchReferenceVideo(
     )
   );
 
-  const results = await Promise.all(
-    eligible.map(async (shot): Promise<{ shotId: string; sequence: number; status: "ok" | "error"; referenceVideoUrl?: string; error?: string }> => {
+  const results = await mapWithConcurrencyValues(
+    eligible,
+    getBatchConcurrencyLimit(),
+    async (shot): Promise<{ shotId: string; sequence: number; status: "ok" | "error"; referenceVideoUrl?: string; error?: string }> => {
       try {
         const shotLegacy = allShotsLegacy.get(shot.id)!;
         const effectiveDuration = Math.min(shot.duration ?? 10, videoMaxDuration);
@@ -2627,7 +2642,7 @@ async function handleBatchReferenceVideo(
           error: extractErrorMessage(err),
         };
       }
-    })
+    }
   );
 
   return NextResponse.json({ results });
@@ -2988,8 +3003,10 @@ async function handleBatchVideoPrompt(
   console.log(`[BatchVideoPrompt] Processing ${eligible.length} shots (${batchShots.length} total, ${batchCharacters.length} chars, mode=${batchGenMode})`);
   const bvpStartTime = Date.now();
 
-  const results = await Promise.all(
-    eligible.map(async (shot) => {
+  const results = await mapWithConcurrencyValues(
+    eligible,
+    getBatchConcurrencyLimit(),
+    async (shot) => {
       try {
         const shotLegacy = batchShotsLegacy.get(shot.id);
         const shotStart = Date.now();
@@ -3073,7 +3090,7 @@ async function handleBatchVideoPrompt(
         console.error(`[BatchVideoPrompt] Shot ${shot.sequence} failed:`, err);
         return { shotId: shot.id, status: "error" };
       }
-    })
+    }
   );
 
   const okCount = results.filter((r) => r.status === "ok").length;
@@ -3813,8 +3830,10 @@ async function handleGenerateKeyframePrompts(
   const total = allShots.length;
   let doneCount = 0;
   console.log(`[GenerateKeyframePrompts] Starting concurrent generation: 0/${total}`);
-  const results = await Promise.allSettled(
-    allShots.map(async (shot) => {
+  const results = await mapWithConcurrency(
+    allShots,
+    getBatchConcurrencyLimit(),
+    async (shot) => {
       try {
         const basePromptRequest = buildKeyframePromptsRequest(
           [{
@@ -3880,7 +3899,7 @@ async function handleGenerateKeyframePrompts(
         console.warn(`[GenerateKeyframePrompts] ✗ shot ${shot.sequence} (${doneCount}/${total}): ${String(err)}`);
         throw err;
       }
-    })
+    }
   );
 
   const updatedCount = results.filter((r) => r.status === "fulfilled").length;
