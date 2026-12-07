@@ -157,3 +157,18 @@ Node 24 原生支持运行 TypeScript + 内置 test runner，零依赖即可落�
   抽帧确认首尾两帧确实驱动了运动（首帧红熊猫背影 → 尾帧街景前进）
 - 服务端默认视频供应商已切到这份工作流（图像仍是 Qwen-Image 2.1）
 - 设置页模板下拉共 7 个：Qwen-Image 文生图、HyperFlow ×4、MiniMax H3 SLA ×2（文生/首尾帧）
+
+
+## 2026-12-07 11:30
+
+### 接入出品方 Qwen-Image 2.1 T2I GGUF 工作流
+- 转换器支持 `widgets_values_named`（新 UI 导出的命名 widget 值）：
+  原先按位置消费 widgets_values 会把 `format.bit_depth` / `format.input_color_space` 张冠李戴，
+  ComfyUI 报 "Required input is missing"。
+- 出品方工作流需要的两个模型文件**不在 192.168.0.33 这台 ComfyUI**：
+  `qwen-image-2.1-Q6_K.gguf` 与 `qwen3vl_8b_bf16.safetensors`（本机只有 turbo-Q8_0 + qwen3vl_8b_int8_convrot）
+- 因此额外做了一份**同结构换本机模型**的变体：qwen-image-2.1-t2i-gguf-local.json
+- 真机验证：
+  - 简单提示词 72.1s 出 1024x1024 正常画面
+  - 真实四视图提示词（4315 字）94.8s 出四视图设定图，构图/白底/角色名标签都符合规范
+- 服务端默认出图供应商已切到这份出品方结构的工作流
