@@ -102,3 +102,22 @@ Node 24 原生支持运行 TypeScript + 内置 test runner，零依赖即可落�
 | 类型 | pnpm exec tsc --noEmit | ✅ 零报错 |
 | 生产构建 | pnpm build | ✅ Compiled successfully in 25.5s |
 | 服务 | 本地 / 内网 | ✅ 均 200 |
+
+
+## 2026-12-07 10:50
+
+### 做了什么
+- **模型配置服务端化**（选项 C 第一项）
+  - 新增 `user_model_settings` 表（drizzle push，库表 21 → 23）
+  - `src/lib/ai/server-model-config.ts`：存取 + 纯函数 `modelConfigFromState`（可单测）
+  - `/api/settings/model-config`：GET（优先本用户，回落共享槽）/ PUT（写共享槽）
+  - `ModelConfigSync` 组件挂设置页：服务端优先加载，本地改动 1s 防抖回写
+  - generate 路由：请求没带 modelConfig 时回落到服务端配置（不经过浏览器的 API 调用也能用供应商）
+
+### 验证结果
+| 项 | 结果 |
+|----|------|
+| 单元测试 | ✅ 68 tests / 68 pass / 0 fail |
+| 类型 | ✅ tsc 零报错 |
+| API | ✅ GET→null、PUT→ok、GET→读回 |
+| 跨设备 | ✅ 全新浏览器配置（localStorage 为空）打开设置页，ComfyUI 供应商与默认图像模型自动出现 |
