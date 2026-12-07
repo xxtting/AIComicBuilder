@@ -10,7 +10,7 @@ import { addImportLog, chunkText } from "@/lib/import-utils";
 import { buildImportCharacterExtractPrompt } from "@/lib/ai/prompts/import-character-extract";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 interface ExtractedChar {
   name: string;

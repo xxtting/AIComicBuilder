@@ -63,7 +63,10 @@ import {
 import { buildRefImagePromptsRequest } from "@/lib/ai/prompts/ref-image-prompts";
 import { buildKeyframePromptsRequest } from "@/lib/ai/prompts/keyframe-prompts";
 
-export const maxDuration = 300;
+// ComfyUI renders can take minutes per frame (Qwen-Image on a 10GB GPU is
+// ~95s per image, the MiniMax H3 video model ~90s per clip), so a batch
+// generation easily outlives the old 300s cap.
+export const maxDuration = 1800;
 
 /** Map user-facing ratio string to ImageOptions fields */
 function ratioToImageOpts(ratio?: string): { aspectRatio?: string; size?: string } {

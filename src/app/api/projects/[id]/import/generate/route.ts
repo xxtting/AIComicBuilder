@@ -6,7 +6,7 @@ import { id as genId } from "@/lib/id";
 import { getUserIdFromRequest } from "@/lib/get-user-id";
 import { addImportLog } from "@/lib/import-utils";
 
-export const maxDuration = 60;
+export const maxDuration = 900;
 
 interface EpisodeData {
   title: string;

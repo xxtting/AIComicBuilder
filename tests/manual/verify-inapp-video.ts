@@ -37,6 +37,9 @@ async function post(action, payload, episodeId) {
   const res = await fetch(APP + '/api/projects/' + PROJECT + '/generate', {
     method: 'POST', headers: H,
     body: JSON.stringify({ action, payload: payload ?? {}, episodeId }),
+    // ComfyUI renders take minutes; undici's default 300s header timeout
+    // would abort the request while the app is still working.
+    signal: AbortSignal.timeout(30 * 60 * 1000),
   });
   const text = await res.text();
   console.log('[' + action + ']', res.status, ((Date.now() - t0) / 1000).toFixed(1) + 's', text.slice(0, 300));

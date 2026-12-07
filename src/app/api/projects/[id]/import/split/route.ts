@@ -10,7 +10,7 @@ import { addImportLog, chunkText } from "@/lib/import-utils";
 import { buildScriptSplitPrompt } from "@/lib/ai/prompts/script-split";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 
-export const maxDuration = 300;
+export const maxDuration = 1800;
 
 interface SplitEpisode {
   title: string;
