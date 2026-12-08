@@ -490,7 +490,7 @@ POST /open/ListAssets
 查询符合筛选条件的Assets（素材资产）列表。
 curl -X POST "http://123.57.80.82/seedance/open/ListAssets" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer sk-omei9f28eh4gbIUD928ehf2" \
+  -H "Authorization: Bearer <YOUR_API_KEY>" \
   -d '{"PageNumber": 1, "PageSize": 10}'请求参数
 
 Filter object 必填
