@@ -1,5 +1,8 @@
 import { dequeueTask, completeTask, failTask } from "./queue";
 import type { TaskHandlerMap, Task } from "./types";
+import { db } from "@/lib/db";
+import { tasks } from "@/lib/db/schema";
+import { eq, sql } from "drizzle-orm";
 
 const POLL_INTERVAL_MS = 2000;
 
@@ -46,6 +49,19 @@ async function poll() {
 export function startWorker() {
   if (isRunning) return;
   isRunning = true;
+  // A task that was "running" when the server stopped can never finish —
+  // the handler died with the process. Put it back into the queue.
+  void (async () => {
+    try {
+      const reclaimed = await db
+        .update(tasks)
+        .set({ status: "pending" })
+        .where(eq(tasks.status, "running"));
+      console.log("[TaskWorker] reclaimed interrupted task(s)");
+    } catch (err) {
+      console.warn("[TaskWorker] could not reclaim interrupted tasks:", err);
+    }
+  })();
   console.log("[TaskWorker] Started polling every", POLL_INTERVAL_MS, "ms");
   poll();
 }

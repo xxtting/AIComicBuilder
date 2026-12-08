@@ -377,6 +377,8 @@ export const tasks = sqliteTable("tasks", {
   })
     .notNull()
     .default("pending"),
+  /** Higher runs first — prompt tasks must not queue behind 180 render tasks. */
+  priority: integer("priority").notNull().default(0),
   payload: text("payload", { mode: "json" }),
   result: text("result", { mode: "json" }),
   error: text("error"),

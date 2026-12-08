@@ -880,6 +880,7 @@ async function handleSingleCharacterImage(
     const task = await enqueueTask({
       type: "character_image",
       projectId,
+      priority: 5,
       payload: { characterId, projectId, userId },
     });
     console.log(`[SingleCharacterImage] Queued character_image task ${task.id}`);
@@ -3811,6 +3812,9 @@ async function handleGenerateKeyframePrompts(
       type: "keyframe_prompt_generate",
       projectId,
       episodeId,
+      // Prompt tasks run before render tasks: rendering a frame without its
+      // prompt wastes GPU time and queues behind hundreds of other renders.
+      priority: 10,
       payload: {
         projectId,
         userId,

@@ -11,6 +11,8 @@ export async function enqueueTask(params: {
   maxRetries?: number;
   scheduledAt?: Date;
   episodeId?: string;
+  /** Higher runs first. */
+  priority?: number;
 }) {
   const id = genId();
   const [task] = await db
@@ -23,6 +25,7 @@ export async function enqueueTask(params: {
       maxRetries: params.maxRetries ?? 3,
       scheduledAt: params.scheduledAt,
       episodeId: params.episodeId ?? null,
+      priority: params.priority ?? 0,
     })
     .returning();
   return task;
@@ -41,7 +44,7 @@ export async function dequeueTask(): Promise<
     .where(
       eq(
         tasks.id,
-        sql`(SELECT id FROM ${tasks} WHERE ${tasks.status} = 'pending' AND (${tasks.scheduledAt} IS NULL OR ${tasks.scheduledAt} <= ${now.getTime()}) ORDER BY ${tasks.createdAt} ASC LIMIT 1)`
+          sql`(SELECT id FROM ${tasks} WHERE ${tasks.status} = 'pending' AND (${tasks.scheduledAt} IS NULL OR ${tasks.scheduledAt} <= ${now.getTime()}) ORDER BY ${tasks.priority} DESC, ${tasks.createdAt} ASC LIMIT 1)`
       )
     )
     .returning();
