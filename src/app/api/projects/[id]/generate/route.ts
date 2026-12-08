@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { streamText, generateText } from "ai";
+import { streamText } from "ai";
 import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
+import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
@@ -697,7 +698,7 @@ async function handleCharacterExtract(
     const model = createLanguageModel(modelConfig.text);
     const charExtractSystem = await resolvePrompt("character_extract", { userId, projectId });
     console.log("[CharacterExtract] resolved system prompt:\n", charExtractSystem);
-    const { text } = await generateText({
+    const { text } = await generateLongText({
       model,
       system: charExtractSystem,
       prompt: buildCharacterExtractPrompt(script),
@@ -1225,7 +1226,7 @@ async function handleShotSplitStream(
         prompt += `\n\n目标总时长：${targetDuration}秒（${Math.floor(targetDuration / 60)}分${targetDuration % 60}秒）。请确保所有镜头的时长之和接近此目标。\n`;
       }
       try {
-        const result = await generateText({
+        const result = await generateLongText({
           model,
           system: systemPrompt,
           prompt,
@@ -1440,9 +1441,7 @@ IMPORTANT: Keep the same scene, characters, and narrative intent. Only rephrase 
   console.log(`[SingleShotRewrite] Shot ${shot.sequence} prompt:\n${prompt}`);
 
   try {
-    const { text } = await import("ai").then(({ generateText }) =>
-      generateText({ model, prompt, temperature: 0.7 })
-    );
+    const { text } = await generateLongText({ model, prompt, temperature: 0.7 });
 
     const parsed = JSON.parse(extractJSON(text)) as {
       prompt: string;
@@ -3213,7 +3212,7 @@ async function handleAiOptimizeText(
   }
 
   const model = createLanguageModel(modelConfig.text);
-  const { text } = await generateText({
+  const { text } = await generateLongText({
     model,
     system: systemPrompt,
     prompt: `原始文本：

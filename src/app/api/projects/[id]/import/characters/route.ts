@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { generateText } from "ai";
 import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
+import { generateLongText, describeModelError } from "@/lib/ai/long-text";
+import { mapWithConcurrency } from "@/lib/utils/concurrency";
 import { db } from "@/lib/db";
 import { projects } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -60,11 +61,16 @@ export async function POST(
     `开始角色提取，共 ${chunks.length} 块`
   );
 
-  // Concurrent extraction from all chunks
+  // Extraction from all chunks — but not all at once: every chunk is a long
+  // thinking-model call, and firing them in parallel makes each one slower
+  // (they queue up behind each other at the provider) which is what pushed
+  // the request past the timeout in the first place.
   let chunkResults: Array<{ chars: ExtractedChar[]; rels: ExtractedRelation[] }>;
   try {
-    chunkResults = await Promise.all(
-      chunks.map(async (chunk, idx) => {
+    const settled = await mapWithConcurrency(
+      chunks,
+      2,
+      async (chunk: string, idx: number) => {
         await addImportLog(
           projectId, 2, "running",
           `正在处理第 ${idx + 1}/${chunks.length} 块...`
@@ -73,7 +79,7 @@ export async function POST(
         const jsonMode = {
           openai: { response_format: { type: "json_object" } },
         };
-        const result = await generateText({
+        const result = await generateLongText({
           model,
           system: importCharSystem,
           prompt: buildImportCharacterExtractPrompt(chunk),
@@ -91,7 +97,7 @@ export async function POST(
             projectId, 2, "running",
             `第 ${idx + 1} 块 JSON 解析失败，正在重试...`
           );
-          const retry = await generateText({
+          const retry = await generateLongText({
             model,
             system: importCharSystem,
             prompt: buildImportCharacterExtractPrompt(chunk) + "\n\nIMPORTANT: Return COMPLETE, VALID JSON.",
@@ -101,10 +107,23 @@ export async function POST(
           if (Array.isArray(parsed)) return { chars: parsed as ExtractedChar[], rels: [] as ExtractedRelation[] };
           return { chars: (parsed.characters || []) as ExtractedChar[], rels: (parsed.relationships || []) as ExtractedRelation[] };
         }
-      })
+      }
+    );
+    // mapWithConcurrency captures failures instead of throwing — surface the
+    // first one so the user sees the real reason instead of "unknown error".
+    const firstFailure = settled.find((r) => r.status === "rejected");
+    if (firstFailure && firstFailure.status === "rejected") {
+      throw firstFailure.reason instanceof Error
+        ? firstFailure.reason
+        : new Error(String(firstFailure.reason));
+    }
+    chunkResults = settled.map((r) =>
+      r.status === "fulfilled"
+        ? r.value
+        : { chars: [] as ExtractedChar[], rels: [] as ExtractedRelation[] }
     );
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown error";
+    const msg = describeModelError(err);
     await addImportLog(projectId, 2, "error", `角色提取失败: ${msg}`);
     return NextResponse.json({ error: msg }, { status: 500 });
   }

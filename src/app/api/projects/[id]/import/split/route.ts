@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { generateText } from "ai";
 import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
+import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects } from "@/lib/db/schema";
@@ -83,7 +83,7 @@ export async function POST(
         const jsonMode = {
           openai: { response_format: { type: "json_object" } },
         };
-        const result = await generateText({
+        const result = await generateLongText({
           model,
           system: scriptSplitSystem,
           prompt,
@@ -98,7 +98,7 @@ export async function POST(
             projectId, 3, "running",
             `第 ${idx + 1} 块 JSON 解析失败，正在重试...`
           );
-          const retry = await generateText({
+          const retry = await generateLongText({
             model,
             system: scriptSplitSystem,
             prompt: prompt + "\n\nIMPORTANT: Return COMPLETE, VALID JSON. Fewer episodes is better than broken JSON.",

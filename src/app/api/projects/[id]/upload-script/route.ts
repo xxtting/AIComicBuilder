@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { generateText } from "ai";
 import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
+import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects, episodes } from "@/lib/db/schema";
@@ -158,7 +158,7 @@ export async function POST(
       episodeOffset, // approximate — exact offset tricky with concurrency
     });
 
-    const result = await generateText({
+    const result = await generateLongText({
       model,
       system: scriptSplitSystem,
       prompt,

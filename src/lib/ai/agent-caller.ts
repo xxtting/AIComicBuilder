@@ -1,12 +1,28 @@
 // src/lib/ai/agent-caller.ts
-// Multi-platform agent caller: Bailian, Dify, Coze
+// Multi-platform agent caller: Bailian, Dify, Coze, OpenAI-compatible,
+// generic HTTP webhook.
 
-export type AgentPlatform = "bailian" | "dify" | "coze";
+import {
+  AGENT_PLATFORMS,
+  getAgentPlatform,
+  parseAgentExtra,
+  readJsonPath,
+  type AgentExtraConfig,
+  type AgentPlatformId,
+} from "./agent-platforms";
 
-interface AgentConfig {
+export type AgentPlatform = AgentPlatformId;
+
+export interface AgentConfig {
   platform: AgentPlatform;
   appId: string;
   apiKey: string;
+  /** OpenAI-compatible endpoint, e.g. http://127.0.0.1:3000/v1 */
+  baseUrl?: string;
+  /** Model id for OpenAI-compatible endpoints */
+  modelId?: string;
+  /** Extra configuration for the generic webhook channel */
+  extra?: AgentExtraConfig | string | null;
 }
 
 // ── Unified streaming caller ────────────────────────────────────────
@@ -26,6 +42,10 @@ export async function callAgentStream(config: AgentConfig, prompt: string): Prom
           controller.close();
         },
       });
+    case "openai":
+      return callOpenAIAgentStream(config, prompt);
+    case "custom":
+      return callCustomAgentStream(config, prompt);
     default:
       throw new Error(`不支持的智能体平台: ${config.platform}`);
   }
@@ -165,6 +185,208 @@ async function callDifyAgentStream(
   });
 }
 
+// ── OpenAI-compatible endpoint ─────────────────────────────────────
+// Works with anything that speaks /chat/completions: new-api, vLLM,
+// Ollama, LM Studio, 硅基流动, DeepSeek, OpenRouter …
+
+function openAiUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  return trimmed.endsWith("/chat/completions")
+    ? trimmed
+    : `${trimmed}/chat/completions`;
+}
+
+interface OpenAIChatResponse {
+  choices?: Array<{
+    message?: { content?: string; reasoning_content?: string };
+    text?: string;
+  }>;
+  error?: { message?: string };
+}
+
+async function callOpenAIAgent(
+  config: { baseUrl?: string; modelId?: string; apiKey: string },
+  prompt: string,
+): Promise<string> {
+  if (!config.baseUrl) throw new Error("OpenAI 兼容渠道缺少 Base URL");
+  if (!config.modelId) throw new Error("OpenAI 兼容渠道缺少模型 ID");
+
+  const res = await fetch(openAiUrl(config.baseUrl), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: config.modelId,
+      messages: [{ role: "user", content: prompt }],
+      stream: false,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`OpenAI 兼容渠道请求失败: ${res.status} ${errText.slice(0, 300)}`);
+  }
+
+  const json = (await res.json()) as OpenAIChatResponse;
+  if (json.error?.message) {
+    throw new Error(`OpenAI 兼容渠道错误: ${json.error.message}`);
+  }
+  const content = json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "";
+  if (!content) throw new Error("OpenAI 兼容渠道返回为空");
+  return content;
+}
+
+async function callOpenAIAgentStream(
+  config: { baseUrl?: string; modelId?: string; apiKey: string },
+  prompt: string,
+): Promise<ReadableStream<Uint8Array>> {
+  if (!config.baseUrl) throw new Error("OpenAI 兼容渠道缺少 Base URL");
+  if (!config.modelId) throw new Error("OpenAI 兼容渠道缺少模型 ID");
+
+  const res = await fetch(openAiUrl(config.baseUrl), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: config.modelId,
+      messages: [{ role: "user", content: prompt }],
+      stream: true,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`OpenAI 兼容渠道请求失败: ${res.status} ${errText.slice(0, 300)}`);
+  }
+  if (!res.body) throw new Error("OpenAI 兼容渠道返回为空");
+
+  return res.body;
+}
+
+// ── Generic HTTP webhook ───────────────────────────────────────────
+// Any service that accepts a prompt over HTTP: n8n, a self hosted
+// orchestrator, a company internal endpoint …
+
+function buildWebhookBody(
+  extra: AgentExtraConfig,
+  prompt: string,
+): { body: string; contentType: string } {
+  const template = extra.bodyTemplate;
+  if (!template) {
+    return { body: JSON.stringify({ prompt }), contentType: "application/json" };
+  }
+
+  let contentType = "application/json";
+  let body = template.replace(/\{\{\s*prompt\s*\}\}/g, prompt);
+
+  // If the template is a JSON object, keep it JSON (escaping the prompt
+  // properly instead of injecting it raw).
+  const trimmed = template.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      body = JSON.stringify(deepReplacePrompt(parsed, prompt));
+    } catch {
+      // not valid JSON — send the naive replacement
+    }
+  } else {
+    contentType = "text/plain";
+  }
+
+  return { body, contentType };
+}
+
+function deepReplacePrompt(value: unknown, prompt: string): unknown {
+  if (typeof value === "string") {
+    return value.replace(/\{\{\s*prompt\s*\}\}/g, prompt);
+  }
+  if (Array.isArray(value)) return value.map((v) => deepReplacePrompt(v, prompt));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        deepReplacePrompt(v, prompt),
+      ]),
+    );
+  }
+  return value;
+}
+
+function extractWebhookText(rawBody: string, extra: AgentExtraConfig): string {
+  const path = extra.outputPath;
+  if (!path) return rawBody.trim();
+  try {
+    const parsed = JSON.parse(rawBody) as unknown;
+    const value = readJsonPath(parsed, path);
+    if (typeof value === "string") return value;
+    if (value !== undefined && value !== null) return JSON.stringify(value);
+  } catch {
+    // not JSON — fall through
+  }
+  return rawBody.trim();
+}
+
+async function callCustomAgent(
+  config: { apiKey: string; extra?: AgentExtraConfig | string | null },
+  prompt: string,
+): Promise<string> {
+  const extra = parseAgentExtra(config.extra);
+  if (!extra.url) throw new Error("自定义渠道缺少请求地址");
+
+  const { body, contentType } = buildWebhookBody(extra, prompt);
+  const res = await fetch(extra.url, {
+    method: (extra.method || "POST").toUpperCase(),
+    headers: {
+      "Content-Type": contentType,
+      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+      ...(extra.headers ?? {}),
+    },
+    body,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`自定义渠道请求失败: ${res.status} ${errText.slice(0, 300)}`);
+  }
+
+  const raw = await res.text();
+  const text = extractWebhookText(raw, extra);
+  if (!text) throw new Error("自定义渠道返回为空");
+  return text;
+}
+
+async function callCustomAgentStream(
+  config: { apiKey: string; extra?: AgentExtraConfig | string | null },
+  prompt: string,
+): Promise<ReadableStream<Uint8Array>> {
+  const extra = parseAgentExtra(config.extra);
+  if (!extra.url) throw new Error("自定义渠道缺少请求地址");
+
+  const { body, contentType } = buildWebhookBody(extra, prompt);
+  const res = await fetch(extra.url, {
+    method: (extra.method || "POST").toUpperCase(),
+    headers: {
+      "Content-Type": contentType,
+      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+      ...(extra.headers ?? {}),
+    },
+    body,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`自定义渠道请求失败: ${res.status} ${errText.slice(0, 300)}`);
+  }
+  if (!res.body) throw new Error("自定义渠道返回为空");
+  return res.body;
+}
+
+/** Platform registry re-export for convenience. */
+export { AGENT_PLATFORMS, getAgentPlatform };
 // ── Unified non-streaming caller ────────────────────────────────────
 
 export async function callAgent(config: AgentConfig, prompt: string): Promise<string> {
@@ -175,6 +397,10 @@ export async function callAgent(config: AgentConfig, prompt: string): Promise<st
       return callDifyAgent(config, prompt);
     case "coze":
       return callCozeAgent(config, prompt);
+    case "openai":
+      return callOpenAIAgent(config, prompt);
+    case "custom":
+      return callCustomAgent(config, prompt);
     default:
       throw new Error(`不支持的智能体平台: ${config.platform}`);
   }

@@ -13,6 +13,12 @@ export class OpenAIProvider implements AIProvider {
     this.client = new OpenAI({
       apiKey: params?.apiKey || process.env.OPENAI_API_KEY,
       baseURL: params?.baseURL || process.env.OPENAI_BASE_URL,
+      // The OpenAI SDK defaults to a 10 minute timeout and 2 retries.
+      // A thinking model writing a story outline or a character sheet can
+      // exceed 10 minutes on a long script, and the retries would multiply
+      // the wait by three.
+      timeout: 30 * 60 * 1000,
+      maxRetries: 1,
     });
     this.defaultModel = params?.model || process.env.OPENAI_MODEL || "gpt-4o";
     this.uploadDir = params?.uploadDir || process.env.UPLOAD_DIR || "./uploads";

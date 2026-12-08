@@ -2,6 +2,7 @@ import { runMigrations } from "@/lib/db";
 import { initializeProviders } from "@/lib/ai/setup";
 import { registerPipelineHandlers } from "@/lib/pipeline";
 import { startWorker } from "@/lib/task-queue";
+import { installLongTimeoutDispatcher } from "@/lib/http/long-timeout";
 
 let bootstrapped = false;
 
@@ -11,6 +12,9 @@ export function bootstrap() {
 
   console.log("[Bootstrap] Running database migrations...");
   runMigrations();
+
+  console.log("[Bootstrap] Installing long-timeout HTTP dispatcher...");
+  installLongTimeoutDispatcher();
 
   console.log("[Bootstrap] Initializing AI providers...");
   initializeProviders();
