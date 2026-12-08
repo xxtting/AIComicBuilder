@@ -258,7 +258,8 @@
       "characters": "캐릭터 추출",
       "split": "자동 분할",
       "generate": "에피소드 생성"
-    }
+    },
+    "scriptTextMissing": "대본 본문이 저장되지 않았습니다. 다시 업로드한 뒤 분할하세요."
   },
   "uploadScript": {
     "title": "각본 업로드",

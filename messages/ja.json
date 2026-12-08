@@ -258,7 +258,8 @@
       "characters": "キャラクター抽出",
       "split": "自動分割",
       "generate": "エピソード作成"
-    }
+    },
+    "scriptTextMissing": "脚本の本文が保存されていません。再度アップロードしてから分集してください。"
   },
   "uploadScript": {
     "title": "脚本をアップロード",

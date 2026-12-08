@@ -259,7 +259,8 @@
       "characters": "角色提取",
       "split": "自动分集",
       "generate": "创建分集"
-    }
+    },
+    "scriptTextMissing": "剧本正文没有保留下来，请重新上传剧本文件后再继续分集。"
   },
   "uploadScript": {
     "title": "上传剧本",

@@ -258,7 +258,8 @@
       "characters": "Extract Characters",
       "split": "Auto Split",
       "generate": "Create Episodes"
-    }
+    },
+    "scriptTextMissing": "The script text was not kept. Please upload the script again before splitting."
   },
   "uploadScript": {
     "title": "Upload Script",

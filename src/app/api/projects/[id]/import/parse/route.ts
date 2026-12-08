@@ -43,6 +43,10 @@ export async function POST(
 
     await addImportLog(projectId, 1, "done", `解析完成，共 ${text.length} 字`, {
       charCount: text.length,
+      // Keep the parsed text in the log metadata so a page reload can
+      // restore it — without it the split step (which needs the full script)
+      // cannot continue after a refresh.
+      text,
     });
 
     return NextResponse.json({ text, charCount: text.length });

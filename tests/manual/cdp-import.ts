@@ -62,6 +62,14 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1200, de
 await send('Page.navigate', { url: 'http://127.0.0.1:3100/zh' });
 await sleep(4000);
 await evaluate(`localStorage.setItem('ai_comic_uid', ${JSON.stringify(UID)})`);
+// The cookie wins (FingerprintProvider syncs cookie -> localStorage), so set it too.
+await send('Network.enable');
+await send('Network.setCookie', {
+  name: 'ai_comic_uid',
+  value: UID,
+  domain: '127.0.0.1',
+  path: '/',
+});
 console.log('uid set');
 
 await send('Page.navigate', { url: TARGET });

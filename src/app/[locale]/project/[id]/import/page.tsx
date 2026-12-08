@@ -105,6 +105,37 @@ export default function ImportPage({
           const doneSteps = data.filter((l: LogEntry) => l.status === "done").map((l: LogEntry) => l.step);
           const maxDone = Math.max(0, ...doneSteps) as Step | 0;
           setCurrentStep(maxDone);
+          // Restore the intermediate results from the "done" log metadata.
+          // Without this a reload hides the review panels (they were only
+          // rendered outside history mode) and the flow looks stuck.
+          const step1Done = [...data]
+            .reverse()
+            .find((l: LogEntry) => l.step === 1 && l.status === "done");
+          if (step1Done?.metadata?.text) {
+            setFullText(String(step1Done.metadata.text));
+          }
+          const step2Done = [...data]
+            .reverse()
+            .find((l: LogEntry) => l.step === 2 && l.status === "done");
+          if (step2Done?.metadata?.characters) {
+            setCharacters(step2Done.metadata.characters as ExtractedCharacter[]);
+          }
+          if (step2Done?.metadata?.relationships) {
+            setRelationships(
+              step2Done.metadata.relationships as Array<{
+                characterA: string;
+                characterB: string;
+                relationType: string;
+                description?: string;
+              }>,
+            );
+          }
+          const step3Done = [...data]
+            .reverse()
+            .find((l: LogEntry) => l.step === 3 && l.status === "done");
+          if (step3Done?.metadata?.episodes) {
+            setEpisodes(step3Done.metadata.episodes as SplitEpisode[]);
+          }
           for (let s = 1; s <= 4; s++) {
             const stepLogs = data.filter((l: LogEntry) => l.step === s);
             if (stepLogs.some((l: LogEntry) => l.status === "error")) {
@@ -246,6 +277,15 @@ export default function ImportPage({
   // ── Step 3: Split (triggered by user after reviewing characters) ──
   async function runSplit() {
     if (!textGuard()) return;
+    // The split needs the full script. Logs written before the text was kept
+    // in the log metadata do not contain it, so ask for a re-upload instead
+    // of sending an empty script to the model.
+    if (!fullText.trim()) {
+      toast.error(t("scriptTextMissing"));
+      setCurrentStep(0);
+      setHistoryMode(false);
+      return;
+    }
 
     setCurrentStep(3);
     setStepStatus((prev) => ({ ...prev, 3: "running" }));
@@ -370,10 +410,14 @@ export default function ImportPage({
     return base;
   };
 
-  // Show characters review after step 2 done + step 3 idle
-  const showCharReview = stepStatus[2] === "done" && stepStatus[3] === "idle" && !historyMode;
+  // Show characters review after step 2 done + step 3 idle.
+  // History mode included on purpose: after a reload the review panel is the
+  // only way to continue to the next step.
+  const showCharReview = stepStatus[2] === "done" && stepStatus[3] === "idle";
   // Show episodes review after step 3 done + step 4 idle
-  const showEpReview = stepStatus[3] === "done" && stepStatus[4] === "idle" && !historyMode;
+  const showEpReview = stepStatus[3] === "done" && stepStatus[4] === "idle";
+  // The split step needs the script text; older logs did not keep it.
+  const missingScriptText = showCharReview && !fullText.trim();
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
@@ -425,7 +469,7 @@ export default function ImportPage({
       {/* Right: Content area */}
       <div className="flex flex-1 flex-col overflow-y-auto bg-[--surface] p-6">
         {/* Upload area (only when no step started) */}
-        {currentStep === 0 && !historyMode && (
+        {currentStep === 0 && (
           <div className="mx-auto w-full max-w-xl space-y-6">
             {/* Drop zone */}
             <div
@@ -495,6 +539,11 @@ export default function ImportPage({
               </Button>
             </div>
             <p className="text-sm text-[--text-muted]">{t("reviewCharactersHint")}</p>
+            {missingScriptText && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                {t("scriptTextMissing")}
+              </p>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
               {characters.map((char, idx) => (
                 <div
@@ -614,7 +663,7 @@ export default function ImportPage({
         )}
 
         {/* Logs panel */}
-        {(currentStep > 0 || historyMode) && !showCharReview && !showEpReview && (() => {
+        {(currentStep > 0 || historyMode) && (() => {
           const filteredLogs = selectedStep
             ? logs.filter((l) => l.step === selectedStep)
             : logs;
