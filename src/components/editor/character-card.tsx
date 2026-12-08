@@ -11,6 +11,7 @@ import { useModelStore, type ModelRef } from "@/stores/model-store";
 import { Sparkles, Loader2, Copy, Check, ArrowUpCircle, Trash2, ChevronLeft, ChevronRight, Upload } from "lucide-react";
 import { InlineModelPicker } from "@/components/editor/model-selector";
 import { apiFetch } from "@/lib/api-fetch";
+import { waitForTasks } from "@/lib/client/wait-for-tasks";
 import { useModelGuard } from "@/hooks/use-model-guard";
 import { toast } from "sonner";
 import { buildCharacterTurnaroundPrompt } from "@/lib/ai/prompts/character-image";
@@ -102,11 +103,16 @@ export function CharacterCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "single_character_image",
-          payload: { characterId: id },
+          // The turnaround render takes minutes on a consumer GPU — run it as
+          // a background task so a client-side timeout cannot kill it.
+          payload: { characterId: id, async: true },
           modelConfig: { ...getModelConfig(), image: resolveImageRef(imageModelRef) },
         }),
       });
-      await response.json();
+      const data = (await response.json()) as { mode?: string; taskId?: string };
+      if (data.mode === "async" && data.taskId) {
+        await waitForTasks(projectId, [data.taskId]);
+      }
     } catch (err) {
       console.error("Character image error:", err);
       toast.error(t("common.generationFailed"));

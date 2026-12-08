@@ -38,6 +38,7 @@ import {
 import { InlineModelPicker } from "@/components/editor/model-selector";
 import { VideoRatioPicker } from "@/components/editor/video-ratio-picker";
 import { apiFetch } from "@/lib/api-fetch";
+import { waitForTasks } from "@/lib/client/wait-for-tasks";
 import { toast } from "sonner";
 import { GenerationModeTab } from "@/components/editor/generation-mode-tab";
 import { ShotDrawer } from "@/components/editor/shot-drawer";
@@ -226,55 +227,6 @@ export default function EpisodeStoryboardPage() {
     setSelectedVersionId(null); // derived value will auto-select latest
   }
 
-  /**
-   * Follow background generation tasks until every one of them finished.
-   *
-   * Batch frame/video generation renders minutes of GPU work, so it runs as
-   * queued tasks instead of one long HTTP request (which every proxy and
-   * browser times out on). The task list is polled until nothing is
-   * pending/running anymore.
-   */
-  async function waitForTasks(
-    projectId: string,
-    taskIds: string[],
-    onProgress?: (completed: number, failedShotIds: string[]) => void
-  ): Promise<{ failedShotIds: string[] }> {
-    const ids = taskIds.join(",");
-    const failedShotIds: string[] = [];
-    const deadline = Date.now() + 60 * 60 * 1000;
-
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 3000));
-      if (Date.now() > deadline) {
-        throw new Error("Generation timed out");
-      }
-      let tasks: Array<{ id: string; status: string; error?: string; payload?: { shotId?: string } }> = [];
-      try {
-        const res = await apiFetch(`/api/projects/${projectId}/tasks?ids=${encodeURIComponent(ids)}`);
-        if (!res.ok) continue;
-        const data = (await res.json()) as { tasks?: typeof tasks };
-        tasks = data.tasks ?? [];
-      } catch {
-        continue;
-      }
-      if (tasks.length === 0) continue;
-
-      const settled = tasks.filter((t) => t.status === "completed" || t.status === "failed");
-      const failed = tasks.filter((t) => t.status === "failed");
-      failedShotIds.length = 0;
-      for (const t of failed) {
-        const shotId = t.payload?.shotId;
-        if (shotId) failedShotIds.push(shotId);
-      }
-      onProgress?.(settled.length, failedShotIds);
-
-      if (settled.length === tasks.length) {
-        return { failedShotIds };
-      }
-    }
-  }
-
-
   async function handleBatchGenerateFrames(overwrite = false) {
     if (!project) return;
     if (!imageGuard()) return;
@@ -307,9 +259,10 @@ export default function EpisodeStoryboardPage() {
 
       if (data.mode === "async" && data.taskIds?.length) {
         // Background tasks: poll until every frame is rendered.
-        const outcome = await waitForTasks(project.id, data.taskIds, (completed, failed) =>
-          setBatchProgress({ total: data.taskIds!.length, completed, failed })
-        );
+        const outcome = await waitForTasks(project.id, data.taskIds, {
+          onProgress: (completed, failed) =>
+            setBatchProgress({ total: data.taskIds!.length, completed, failed }),
+        });
         failedIds = outcome.failedShotIds;
         totalProcessed = data.taskIds.length;
       } else {
@@ -370,9 +323,10 @@ export default function EpisodeStoryboardPage() {
 
       if (data.mode === "async" && data.taskIds?.length) {
         // Background tasks: poll until every clip is rendered.
-        const outcome = await waitForTasks(project.id, data.taskIds, (completed, failed) =>
-          setBatchProgress({ total: data.taskIds!.length, completed, failed })
-        );
+        const outcome = await waitForTasks(project.id, data.taskIds, {
+          onProgress: (completed, failed) =>
+            setBatchProgress({ total: data.taskIds!.length, completed, failed }),
+        });
         failedIds = outcome.failedShotIds;
         totalProcessed = data.taskIds.length;
       } else {

@@ -52,6 +52,7 @@ import { resolveImageProvider, resolveVideoProvider, resolveAIProvider } from "@
 import { buildVideoPrompt, buildReferenceVideoPrompt } from "@/lib/ai/prompts/video-generate";
 import { buildRefVideoPromptRequest } from "@/lib/ai/prompts/ref-video-prompt-generate";
 import { buildCharacterTurnaroundPrompt } from "@/lib/ai/prompts/character-image";
+import { generateCharacterTurnaround } from "@/lib/pipeline/character-image";
 import { assembleVideo } from "@/lib/video/ffmpeg";
 import { parseRefImages, serializeRefImages, appendToHistory, type RefImage } from "@/lib/ref-image-utils";
 import {
@@ -247,7 +248,7 @@ export async function POST(
   }
 
   if (action === "single_character_image") {
-    return handleSingleCharacterImage(payload, modelConfig);
+    return handleSingleCharacterImage(projectId, userId, payload, modelConfig);
   }
 
   if (action === "batch_character_image") {
@@ -856,6 +857,8 @@ async function handleCharacterExtract(
 // --- single_character_image: generate turnaround image for one character ---
 
 async function handleSingleCharacterImage(
+  projectId: string,
+  userId: string,
   payload?: Record<string, unknown>,
   modelConfig?: ModelConfig
 ) {
@@ -868,68 +871,36 @@ async function handleSingleCharacterImage(
     return NextResponse.json({ error: "No image model configured" }, { status: 400 });
   }
 
-  const [character] = await db
-    .select()
-    .from(characters)
-    .where(eq(characters.id, characterId));
-
-  if (!character) {
-    return NextResponse.json({ error: "Character not found" }, { status: 404 });
+  // ── Async mode ──
+  // A turnaround render takes minutes on a consumer GPU. Holding the HTTP
+  // request open that long means any client-side timeout kills the render,
+  // so the work is queued as a background task instead.
+  if (payload?.async === true) {
+    const task = await enqueueTask({
+      type: "character_image",
+      projectId,
+      payload: { characterId, projectId, userId },
+    });
+    console.log(`[SingleCharacterImage] Queued character_image task ${task.id}`);
+    return NextResponse.json(
+      { mode: "async", taskId: task.id, characterId },
+      { status: 202 }
+    );
   }
 
-  const ai = resolveImageProvider(modelConfig);
-  const prompt = buildCharacterTurnaroundPrompt(character.description || character.name, character.name);
-
   try {
-    const imagePath = await ai.generateImage(prompt, {
-      size: "2560x1440",
-      aspectRatio: "16:9",
-      quality: "hd",
+    const result = await generateCharacterTurnaround({
+      characterId,
+      modelConfig,
     });
-
-    // Append to history
-    let history: string[] = [];
-    try {
-      history = JSON.parse(character.referenceImageHistory || "[]");
-    } catch {}
-    if (character.referenceImage && !history.includes(character.referenceImage)) {
-      history.push(character.referenceImage);
-    }
-    if (!history.includes(imagePath)) {
-      history.push(imagePath);
-    }
-
-    await db
-      .update(characters)
-      .set({ referenceImage: imagePath, referenceImageHistory: JSON.stringify(history) })
-      .where(eq(characters.id, characterId));
-
-    // Mark downstream ref images stale: any shot's referenceImages that include this character
-    // as a "characters" entry should have its generated items reset to pending so they're
-    // regenerated with the new character reference image.
-    const allShots = await db.select().from(shots).where(eq(shots.projectId, character.projectId));
-    const legacyMap = await loadShotLegacyViewsBatch(allShots.map((s) => s.id));
-    let staleCount = 0;
-    for (const shot of allShots) {
-      const view = legacyMap.get(shot.id);
-      if (!view) continue;
-      const refItems = view.referenceImages;
-      let modified = false;
-      for (const item of refItems) {
-        if (item.characters?.includes(character.name) && item.status === "completed") {
-          await patchAsset(item.id, { status: "pending", fileUrl: null });
-          modified = true;
-        }
-      }
-      if (modified) {
-        staleCount++;
-      }
-    }
-    console.log(`[SingleCharacterImage] ${character.name} regenerated; marked ${staleCount} shots' ref images as stale`);
-
-    return NextResponse.json({ characterId, imagePath, status: "ok", staleShots: staleCount });
+    return NextResponse.json({
+      characterId,
+      imagePath: result.imagePath,
+      status: "ok",
+      staleShots: result.staleShots,
+    });
   } catch (err) {
-    console.error(`[SingleCharacterImage] Error for ${character.name}:`, err);
+    console.error(`[SingleCharacterImage] Error for ${characterId}:`, err);
     return NextResponse.json({ characterId, status: "error", error: extractErrorMessage(err) }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { useModelStore, type ModelRef } from "@/stores/model-store";
 import { useModelGuard } from "@/hooks/use-model-guard";
 import { apiFetch } from "@/lib/api-fetch";
+import { waitForTasks } from "@/lib/client/wait-for-tasks";
 import { uploadUrl } from "@/lib/utils/upload-url";
 import { InlineModelPicker } from "@/components/editor/model-selector";
 import { toast } from "sonner";
@@ -84,15 +85,21 @@ export function CharactersInlinePanel({
     if (!imageGuard()) return;
     setGeneratingId(characterId);
     try {
-      await apiFetch(`/api/projects/${projectId}/generate`, {
+      const response = await apiFetch(`/api/projects/${projectId}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "single_character_image",
-          payload: { characterId },
+          // The turnaround render takes minutes on a consumer GPU — run it as
+          // a background task so a client-side timeout cannot kill it.
+          payload: { characterId, async: true },
           modelConfig: { ...getModelConfig(), image: resolveImageRef(imageModelRef) },
         }),
       });
+      const data = (await response.json()) as { mode?: string; taskId?: string };
+      if (data.mode === "async" && data.taskId) {
+        await waitForTasks(projectId, [data.taskId]);
+      }
       onUpdate();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : tCommon("generationFailed"));
