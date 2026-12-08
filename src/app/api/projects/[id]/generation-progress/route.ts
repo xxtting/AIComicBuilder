@@ -62,12 +62,19 @@ export async function GET(
 
   const byShot = new Map<string, Set<string>>();
   const promptByShot = new Map<string, Set<string>>();
+  const fileByShot = new Map<string, Set<string>>();
   for (const a of assets) {
     if (!byShot.has(a.shotId)) byShot.set(a.shotId, new Set());
     byShot.get(a.shotId)!.add(a.type);
     if (a.prompt) {
       if (!promptByShot.has(a.shotId)) promptByShot.set(a.shotId, new Set());
       promptByShot.get(a.shotId)!.add(a.type);
+    }
+    // A frame counts as rendered only when the asset has a file — prompt-only
+    // assets would otherwise make the frame progress look complete.
+    if (a.fileUrl) {
+      if (!fileByShot.has(a.shotId)) fileByShot.set(a.shotId, new Set());
+      fileByShot.get(a.shotId)!.add(a.type);
     }
   }
 
@@ -77,9 +84,9 @@ export async function GET(
   for (const id of shotIds) {
     const prompts = promptByShot.get(id);
     if (prompts?.has("first_frame") && prompts.has("last_frame")) promptDone++;
-    const types = byShot.get(id);
-    if (types?.has("first_frame") && types.has("last_frame")) framesDone++;
-    if (types?.has("keyframe_video")) videosDone++;
+    const files = fileByShot.get(id);
+    if (files?.has("first_frame") && files.has("last_frame")) framesDone++;
+    if (files?.has("keyframe_video")) videosDone++;
   }
 
   return NextResponse.json({
