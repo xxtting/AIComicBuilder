@@ -292,6 +292,8 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       );
     }
 
+    await this.assertReachable();
+
     const dims = resolveDimensions(options?.size, options?.aspectRatio);
     const refs = options?.referenceImages ?? [];
     const uploadedRefs = await this.uploadImages(refs);
@@ -336,6 +338,8 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
         "ComfyUI: no video workflow template configured. Set one in Settings > Video models > ComfyUI.",
       );
     }
+
+    await this.assertReachable();
 
     const dims = resolveDimensions(undefined, params.ratio);
     const uploadedRefs = await this.uploadImages(params.referenceImages ?? []);
@@ -447,11 +451,20 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
-    const res = await fetch(`${this.baseUrl}/prompt`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ prompt: graph, client_id: `acb_${genId()}` }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/prompt`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ prompt: graph, client_id: `acb_${genId()}` }),
+      });
+    } catch (err) {
+      // "fetch failed" says nothing useful. Name the endpoint that is down —
+      // this is almost always the ComfyUI box being powered off / crashed.
+      throw new Error(
+        `ComfyUI 不可达 (${this.baseUrl}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -463,6 +476,28 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       throw new Error(`ComfyUI /prompt returned no prompt_id: ${JSON.stringify(json)}`);
     }
     return json.prompt_id;
+  }
+
+  /**
+   * Fail fast (and with a useful message) when the ComfyUI box is down.
+   *
+   * Without this the provider throws an opaque "fetch failed" and the task
+   * queue burns through every pending job in seconds.
+   */
+  private async assertReachable(): Promise<void> {
+    try {
+      const res = await fetch(`${this.baseUrl}/system_stats`, {
+        headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch (err) {
+      throw new Error(
+        `ComfyUI 不可达 (${this.baseUrl}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private async waitForOutputs(promptId: string): Promise<ComfyUIOutputFile[]> {

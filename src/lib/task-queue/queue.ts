@@ -35,6 +35,10 @@ export async function dequeueTask(): Promise<
   typeof tasks.$inferSelect | null
 > {
   const now = new Date();
+  // scheduled_at is a drizzle "timestamp" column → stored in SECONDS.
+  // Comparing it against milliseconds made the gate a no-op (every value was
+  // "in the past"), so scheduled tasks ran immediately.
+  const nowSeconds = Math.floor(now.getTime() / 1000);
 
   // Atomic claim: UPDATE ... WHERE in a single statement to avoid race conditions.
   // Finds the first pending task that is either unscheduled or due, and atomically sets it to "running".
@@ -44,7 +48,7 @@ export async function dequeueTask(): Promise<
     .where(
       eq(
         tasks.id,
-          sql`(SELECT id FROM ${tasks} WHERE ${tasks.status} = 'pending' AND (${tasks.scheduledAt} IS NULL OR ${tasks.scheduledAt} <= ${now.getTime()}) ORDER BY ${tasks.priority} DESC, ${tasks.createdAt} ASC LIMIT 1)`
+          sql`(SELECT id FROM ${tasks} WHERE ${tasks.status} = 'pending' AND (${tasks.scheduledAt} IS NULL OR ${tasks.scheduledAt} <= ${nowSeconds}) ORDER BY ${tasks.priority} DESC, ${tasks.createdAt} ASC LIMIT 1)`
       )
     )
     .returning();
@@ -74,12 +78,16 @@ export async function failTask(id: string, error: string) {
   const maxRetries = task.maxRetries ?? 3;
 
   if (newRetries < maxRetries) {
+    // Back off before the retry. Without it an unreachable upstream turns
+    // into a hot loop that burns through the whole queue in seconds.
+    const backoffMs = Math.min(60_000 * newRetries, 10 * 60_000);
     await db
       .update(tasks)
       .set({
         status: "pending",
         retries: newRetries,
         error,
+        scheduledAt: new Date(Date.now() + backoffMs),
       })
       .where(eq(tasks.id, id));
   } else {
