@@ -77,6 +77,10 @@ export function CharacterCard({
       apiKey: provider.apiKey,
       secretKey: provider.secretKey,
       modelId: ref.modelId,
+      // ComfyUI needs its workflow template — without it the server has no
+      // graph to run and fails with "no workflow template configured".
+      workflow: provider.workflow,
+      workflowVideo: provider.workflowVideo,
     };
   }
 

@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory, type AgentConfig } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
-import { resolveStoredModelConfig } from "@/lib/ai/server-model-config";
+import { resolveStoredModelConfig, hydrateMissingWorkflows } from "@/lib/ai/server-model-config";
 
 /** Wrap agent call + validation, returning user-friendly error response on failure */
 async function callAndValidateAgent(
@@ -216,7 +216,7 @@ export async function POST(
   const storedConfig = requestedModelConfig
     ? null
     : await resolveStoredModelConfig(userId);
-  const modelConfig =
+  const rawModelConfig =
     requestedModelConfig ??
     (storedConfig
       ? {
@@ -225,6 +225,9 @@ export async function POST(
           video: storedConfig.video ?? undefined,
         }
       : undefined);
+  // The browser may send a stale provider config (or one without the
+  // ComfyUI workflow template) — fall back to the stored server-side copy.
+  const modelConfig = await hydrateMissingWorkflows(rawModelConfig, userId);
   console.log(`[Generate] action=${action}, projectId=${projectId}, episodeId=${episodeId || "none"}`);
 
   if (action === "script_outline") {

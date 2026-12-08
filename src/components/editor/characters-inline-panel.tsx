@@ -75,6 +75,8 @@ export function CharactersInlinePanel({
       apiKey: provider.apiKey,
       secretKey: provider.secretKey,
       modelId: ref.modelId,
+      workflow: provider.workflow,
+      workflowVideo: provider.workflowVideo,
     };
   }
 

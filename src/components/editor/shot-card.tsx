@@ -629,6 +629,8 @@ export function ShotCard({
       apiKey: provider.apiKey,
       secretKey: provider.secretKey,
       modelId: modelRef.modelId,
+      workflow: provider.workflow,
+      workflowVideo: provider.workflowVideo,
     };
   }
 

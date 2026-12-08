@@ -121,3 +121,54 @@ export async function resolveStoredModelConfig(
   if (!state) return null;
   return modelConfigFromState(state);
 }
+
+/**
+ * Fill in missing ComfyUI workflow templates from the stored configuration.
+ *
+ * The browser sends its own provider configuration in the request body. If
+ * that copy is stale — or a client forgets the workflow field — the server
+ * would fail with "ComfyUI: no workflow template configured" even though the
+ * server has a perfectly good template stored. The workflow template is a
+ * server-side asset, so the stored copy is the fallback.
+ */
+export async function hydrateMissingWorkflows(
+  modelConfig: ModelConfigPayload | undefined,
+  userId: string,
+): Promise<ModelConfigPayload | undefined> {
+  if (!modelConfig) return modelConfig;
+
+  const image = modelConfig.image;
+  const video = modelConfig.video;
+  const needsImage = image?.protocol === "comfyui" && !image.workflow;
+  const needsVideo =
+    video?.protocol === "comfyui" && !(video.workflowVideo || video.workflow);
+
+  if (!needsImage && !needsVideo) return modelConfig;
+
+  const stored = await resolveStoredModelConfig(userId);
+  if (!stored) return modelConfig;
+
+  const sameEndpoint = (
+    a: { baseUrl?: string } | null | undefined,
+    b: { baseUrl?: string } | null | undefined,
+  ) => Boolean(a && b && a.baseUrl && b.baseUrl && a.baseUrl === b.baseUrl);
+
+  return {
+    ...modelConfig,
+    image:
+      needsImage && stored.image
+        ? { ...image, workflow: image.workflow ?? stored.image.workflow }
+        : image,
+    video:
+      needsVideo && stored.video
+        ? {
+            ...video,
+            workflow: video.workflow ?? stored.video.workflow,
+            workflowVideo:
+              video.workflowVideo ??
+              stored.video.workflowVideo ??
+              stored.video.workflow,
+          }
+        : video,
+  };
+}
