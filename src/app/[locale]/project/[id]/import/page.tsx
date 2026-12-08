@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api-fetch";
 import { useModelStore } from "@/stores/model-store";
+import { createLocalLogId } from "@/lib/local-log-id";
 import { useModelGuard } from "@/hooks/use-model-guard";
 import { toast } from "sonner";
 
@@ -128,7 +129,7 @@ export default function ImportPage({
   const addLog = useCallback((step: Step, status: LogEntry["status"], message: string) => {
     setLogs((prev) => [
       ...prev,
-      { id: Date.now().toString(), step, status, message, createdAt: Date.now() },
+      { id: createLocalLogId(), step, status, message, createdAt: Date.now() },
     ]);
   }, []);
 
@@ -656,8 +657,8 @@ export default function ImportPage({
 
               <div className="rounded-xl border border-[--border-subtle] bg-white p-4">
                 <div className="max-h-[30vh] space-y-1.5 overflow-y-auto font-mono text-xs">
-                  {filteredLogs.map((log) => (
-                    <div key={log.id} className="flex items-start gap-2">
+                  {filteredLogs.map((log, logIndex) => (
+                    <div key={`${log.id}-${logIndex}`} className="flex items-start gap-2">
                       <span
                         className={`mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${
                           log.status === "done"
