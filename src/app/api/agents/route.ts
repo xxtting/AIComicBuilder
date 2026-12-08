@@ -4,6 +4,7 @@ import { agents } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
 import { getUserIdFromRequest } from "@/lib/get-user-id";
+import { isAgentPlatformId, type AgentPlatformId } from "@/lib/ai/agent-platforms";
 
 export async function GET(request: Request) {
   const userId = getUserIdFromRequest(request);
@@ -22,6 +23,9 @@ export async function POST(request: Request) {
     category: string;
     appId: string;
     apiKey: string;
+    baseUrl?: string;
+    modelId?: string;
+    extra?: string;
     description?: string;
   };
 
@@ -34,16 +38,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid category" }, { status: 400 });
   }
 
+  const platform = body.platform ?? "bailian";
+  if (!isAgentPlatformId(platform)) {
+    return NextResponse.json({ error: `不支持的智能体平台: ${platform}` }, { status: 400 });
+  }
+
   const id = genId();
   const now = new Date();
   await db.insert(agents).values({
     id,
     userId,
     name: body.name,
-    platform: (body.platform || "bailian") as typeof agents.$inferInsert.platform,
+    platform: platform as typeof agents.$inferInsert.platform,
     category: body.category as typeof agents.$inferInsert.category,
     appId: body.appId,
     apiKey: body.apiKey,
+    baseUrl: body.baseUrl ?? "",
+    modelId: body.modelId ?? "",
+    extra: body.extra ?? "",
     description: body.description || "",
     createdAt: now,
     updatedAt: now,

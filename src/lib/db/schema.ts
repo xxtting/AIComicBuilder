@@ -417,10 +417,16 @@ export const agents = sqliteTable("agents", {
     enum: ["script_outline", "script_generate", "script_parse", "character_extract", "shot_split", "keyframe_prompts", "video_prompts", "ref_image_prompts", "ref_video_prompts"],
   }).notNull(),
   platform: text("platform", {
-    enum: ["bailian", "dify", "coze"],
+    enum: ["bailian", "dify", "coze", "openai", "custom"],
   }).notNull().default("bailian"),
   appId: text("app_id").notNull(),
   apiKey: text("api_key").notNull(),
+  /** OpenAI-compatible endpoint (e.g. http://127.0.0.1:3000/v1) */
+  baseUrl: text("base_url").default(""),
+  /** Model id for OpenAI-compatible endpoints */
+  modelId: text("model_id").default(""),
+  /** JSON config for the generic webhook channel */
+  extra: text("extra").default(""),
   description: text("description").default(""),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()

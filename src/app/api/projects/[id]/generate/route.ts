@@ -5,19 +5,19 @@ import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
-import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory } from "@/lib/ai/agent-caller";
+import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory, type AgentConfig } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
 import { resolveStoredModelConfig } from "@/lib/ai/server-model-config";
 
 /** Wrap agent call + validation, returning user-friendly error response on failure */
 async function callAndValidateAgent(
-  agent: { platform: string; appId: string; apiKey: string },
+  agent: { platform: string; appId: string; apiKey: string; baseUrl?: string | null; modelId?: string | null; extra?: string | null },
   category: AgentCategory,
   prompt: string,
 ): Promise<{ text: string } | NextResponse> {
   try {
     const rawText = await callAgent(
-      { platform: agent.platform as "bailian" | "dify" | "coze", appId: agent.appId, apiKey: agent.apiKey },
+      agentRowToConfig(agent),
       prompt,
     );
     if (category !== "keyframe_prompts" && category !== "video_prompts") {
@@ -165,6 +165,26 @@ async function findBoundAgent(projectId: string, category: AgentCategory) {
   const [agent] = await db.select().from(agents).where(eq(agents.id, binding.agentId));
   console.log(`[findBoundAgent] ${category}: found agent "${agent?.name}" (platform=${agent?.platform}, appId=${agent?.appId?.slice(0, 10)}...)`);
   return agent ?? null;
+}
+
+
+/** Build an agent caller config from a stored agent row. */
+function agentRowToConfig(agent: {
+  platform: string;
+  appId: string;
+  apiKey: string;
+  baseUrl?: string | null;
+  modelId?: string | null;
+  extra?: string | null;
+}): AgentConfig {
+  return {
+    platform: agent.platform as AgentConfig["platform"],
+    appId: agent.appId,
+    apiKey: agent.apiKey,
+    baseUrl: agent.baseUrl ?? undefined,
+    modelId: agent.modelId ?? undefined,
+    extra: agent.extra ?? undefined,
+  };
 }
 
 export async function POST(
@@ -337,7 +357,7 @@ async function handleScriptOutlineAction(
   if (boundAgent) {
     try {
       const agentStream = await callAgentStream(
-        { platform: boundAgent.platform as "bailian" | "dify" | "coze", appId: boundAgent.appId, apiKey: boundAgent.apiKey },
+        agentRowToConfig(boundAgent),
         `创意构想：${idea}`,
       );
       // TransformStream: accumulate chunks, save to DB in flush (tied to response lifecycle)
@@ -449,7 +469,7 @@ async function handleScriptGenerate(
         ? `创意构想：${idea}\n\n故事大纲：${outline}`
         : `创意构想：${idea}`;
       const agentStream = await callAgentStream(
-        { platform: sgBoundAgent.platform as "bailian" | "dify" | "coze", appId: sgBoundAgent.appId, apiKey: sgBoundAgent.apiKey },
+        agentRowToConfig(sgBoundAgent),
         agentPrompt,
       );
       const sgDecoder = new TextDecoder();
@@ -576,7 +596,7 @@ async function handleScriptParseStream(
   if (boundAgent) {
     try {
       const agentStream = await callAgentStream(
-        { platform: boundAgent.platform as "bailian" | "dify" | "coze", appId: boundAgent.appId, apiKey: boundAgent.apiKey },
+        agentRowToConfig(boundAgent),
         script,
       );
       const spSaveTransform = new TransformStream<Uint8Array, Uint8Array>({

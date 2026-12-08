@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { agents } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getUserIdFromRequest } from "@/lib/get-user-id";
+import { isAgentPlatformId } from "@/lib/ai/agent-platforms";
 
 export async function PATCH(
   request: NextRequest,
@@ -12,11 +13,19 @@ export async function PATCH(
   const userId = getUserIdFromRequest(request);
   const body = (await request.json()) as Partial<{
     name: string;
+    platform: string;
     category: string;
     appId: string;
     apiKey: string;
+    baseUrl: string;
+    modelId: string;
+    extra: string;
     description: string;
   }>;
+
+  if (body.platform !== undefined && !isAgentPlatformId(body.platform)) {
+    return NextResponse.json({ error: `不支持的智能体平台: ${body.platform}` }, { status: 400 });
+  }
 
   const [existing] = await db
     .select()
@@ -31,9 +40,13 @@ export async function PATCH(
     .update(agents)
     .set({
       ...(body.name !== undefined && { name: body.name }),
+      ...(body.platform !== undefined && { platform: body.platform as typeof agents.$inferInsert.platform }),
       ...(body.category !== undefined && { category: body.category as typeof agents.$inferInsert.category }),
       ...(body.appId !== undefined && { appId: body.appId }),
       ...(body.apiKey !== undefined && { apiKey: body.apiKey }),
+      ...(body.baseUrl !== undefined && { baseUrl: body.baseUrl }),
+      ...(body.modelId !== undefined && { modelId: body.modelId }),
+      ...(body.extra !== undefined && { extra: body.extra }),
       ...(body.description !== undefined && { description: body.description }),
       updatedAt: new Date(),
     })

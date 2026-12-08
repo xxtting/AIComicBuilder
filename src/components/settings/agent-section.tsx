@@ -6,7 +6,8 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Trash2, Eye, EyeOff, Bot, Save, Pencil, X } from "lucide-react";
+import { Plus, Trash2, Eye, EyeOff, Bot, Save, Pencil, X, PlugZap, Loader2 } from "lucide-react";
+import { AGENT_PLATFORMS, getAgentPlatform } from "@/lib/ai/agent-platforms";
 
 interface Agent {
   id: string;
@@ -15,14 +16,15 @@ interface Agent {
   category: string;
   appId: string;
   apiKey: string;
+  baseUrl?: string;
+  modelId?: string;
+  extra?: string;
   description: string;
 }
 
-const PLATFORMS = [
-  { value: "bailian", labelKey: "bailian" },
-  // { value: "dify", labelKey: "dify" },
-  { value: "coze", labelKey: "coze" },
-] as const;
+// The platform list comes from the shared registry, so the UI can never
+// drift away from what the backend accepts.
+const PLATFORMS = AGENT_PLATFORMS;
 
 const CATEGORIES = [
   { value: "script_outline", labelKey: "scriptOutline" },
@@ -42,6 +44,9 @@ const EMPTY_FORM = {
   category: CATEGORIES[0].value as string,
   appId: "",
   apiKey: "",
+  baseUrl: "",
+  modelId: "",
+  extra: "",
   description: "",
 };
 
@@ -52,6 +57,8 @@ export function AgentSection() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set());
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -73,6 +80,41 @@ export function AgentSection() {
     setForm(EMPTY_FORM);
     setShowForm(false);
     setEditingId(null);
+    setTestResult(null);
+  }
+
+  const selectedPlatform = getAgentPlatform(form.platform);
+
+  async function handleTestConnection() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await apiFetch("/api/agents/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: form.platform,
+          appId: form.appId,
+          apiKey: form.apiKey,
+          baseUrl: form.baseUrl,
+          modelId: form.modelId,
+          extra: form.extra,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; output?: string; error?: string };
+      if (data.ok) {
+        setTestResult({ ok: true, message: data.output || "ok" });
+      } else {
+        setTestResult({ ok: false, message: data.error || "连接失败" });
+      }
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : "连接失败",
+      });
+    } finally {
+      setTesting(false);
+    }
   }
 
   function startEdit(agent: Agent) {
@@ -82,6 +124,9 @@ export function AgentSection() {
       category: agent.category,
       appId: agent.appId,
       apiKey: agent.apiKey,
+      baseUrl: agent.baseUrl || "",
+      modelId: agent.modelId || "",
+      extra: agent.extra || "",
       description: agent.description || "",
     });
     setEditingId(agent.id);
@@ -90,7 +135,12 @@ export function AgentSection() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.name || !form.appId || !form.apiKey) return;
+    const def = getAgentPlatform(form.platform);
+    const needsAppId = def ? def.id !== "openai" && def.id !== "custom" : true;
+    const needsApiKey = def ? def.requiresApiKey : true;
+    if (!form.name) return;
+    if (needsAppId && !form.appId) return;
+    if (needsApiKey && !form.apiKey) return;
     setSaving(true);
     try {
       if (editingId) {
@@ -141,7 +191,7 @@ export function AgentSection() {
   }
 
   function platformLabel(value: string) {
-    const p = PLATFORMS.find((pl) => pl.value === value);
+    const p = PLATFORMS.find((pl) => pl.id === value);
     if (!p) return value;
     return t(`agentPlatform_${p.labelKey}`);
   }
@@ -205,7 +255,7 @@ export function AgentSection() {
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 {PLATFORMS.map((p) => (
-                  <option key={p.value} value={p.value}>
+                  <option key={p.id} value={p.id}>
                     {t(`agentPlatform_${p.labelKey}`)}
                   </option>
                 ))}
@@ -229,25 +279,69 @@ export function AgentSection() {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">{t("agentAppId")}</Label>
+              <Label className="text-xs">
+                {selectedPlatform ? t(selectedPlatform.appIdLabelKey) : t("agentAppId")}
+              </Label>
               <Input
                 value={form.appId}
                 onChange={(e) => setForm((f) => ({ ...f, appId: e.target.value }))}
-                placeholder="app-xxxxxxxxxxxx"
+                placeholder={selectedPlatform ? t(selectedPlatform.appIdPlaceholderKey) : "app-xxxxxxxxxxxx"}
                 required
               />
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">API Key</Label>
-              <Input
-                type="password"
-                value={form.apiKey}
-                onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
-                placeholder="sk-xxxxxxxxxxxx"
-                required
-              />
-            </div>
+            {selectedPlatform?.requiresApiKey && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">API Key</Label>
+                <Input
+                  type="password"
+                  value={form.apiKey}
+                  onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
+                  placeholder="sk-xxxxxxxxxxxx"
+                  required={!selectedPlatform.fields.includes("extra")}
+                />
+              </div>
+            )}
           </div>
+
+          {selectedPlatform?.fields.includes("baseUrl") && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Base URL</Label>
+                <Input
+                  value={form.baseUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
+                  placeholder="http://127.0.0.1:3000/v1"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Model ID</Label>
+                <Input
+                  value={form.modelId}
+                  onChange={(e) => setForm((f) => ({ ...f, modelId: e.target.value }))}
+                  placeholder="MiniMax-M4"
+                  required
+                />
+              </div>
+            </div>
+          )}
+
+          {selectedPlatform?.fields.includes("extra") && (
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t("agentExtra")}</Label>
+              <textarea
+                value={form.extra}
+                onChange={(e) => setForm((f) => ({ ...f, extra: e.target.value }))}
+                rows={7}
+                className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+              <p className="text-[11px] text-[--text-muted]">{t("agentExtraHint")}</p>
+            </div>
+          )}
+
+          {selectedPlatform && (
+            <p className="text-[11px] text-[--text-muted]">{t(selectedPlatform.descKey)}</p>
+          )}
 
           <div className="space-y-1.5">
             <Label className="text-xs">{t("agentDescription")}</Label>
@@ -261,6 +355,17 @@ export function AgentSection() {
           <div className="flex justify-end gap-2">
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleTestConnection}
+              disabled={testing || !form.appId}
+              className="h-7 gap-1 text-xs"
+            >
+              {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+              {t("agentTestConnection")}
+            </Button>
+            <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={resetForm}
@@ -271,13 +376,33 @@ export function AgentSection() {
             <Button
               type="submit"
               size="sm"
-              disabled={saving || !form.name || !form.appId || !form.apiKey}
+              disabled={
+                saving ||
+                !form.name ||
+                (selectedPlatform?.id !== "openai" &&
+                  selectedPlatform?.id !== "custom" &&
+                  !form.appId) ||
+                (selectedPlatform?.requiresApiKey !== false && !form.apiKey)
+              }
               className="h-7 gap-1 text-xs"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? "..." : tc("save")}
             </Button>
           </div>
+
+          {testResult && (
+            <p
+              className={
+                "rounded-lg px-3 py-2 text-[11px] " +
+                (testResult.ok
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-red-50 text-red-700")
+              }
+            >
+              {testResult.ok ? t("agentTestOk") : t("agentTestFailed")}: {testResult.message.slice(0, 300)}
+            </p>
+          )}
         </form>
       )}
 
