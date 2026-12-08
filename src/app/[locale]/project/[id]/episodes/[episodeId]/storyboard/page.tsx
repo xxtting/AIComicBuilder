@@ -429,6 +429,21 @@ export default function EpisodeStoryboardPage() {
   // Synchronous batch generator for keyframe (first/last frame) image prompts.
   // Mirrors handleGenerateRefPrompts — single LLM call, returns immediately.
   const [generatingKeyframeAssets, setGeneratingKeyframeAssets] = useState(false);
+  const [keyframeProgress, setKeyframeProgress] = useState<{ done: number; total: number } | null>(null);
+
+  /** Poll the generation progress endpoint while a background task runs. */
+  async function fetchGenerationProgress(projectId: string, episodeId?: string | null) {
+    try {
+      const res = await apiFetch(
+        `/api/projects/${projectId}/generation-progress${episodeId ? `?episodeId=${episodeId}` : ""}`,
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as { keyframePrompts?: { done: number; total: number } };
+      return data.keyframePrompts ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   async function handleGenerateKeyframeAssets() {
     if (!project) return;
@@ -440,19 +455,54 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "generate_keyframe_prompts",
-          payload: { versionId: selectedVersionId },
+          // One LLM call per shot — a full episode is an hour of work, so it
+          // runs as a background task and the UI follows the progress.
+          payload: { versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
           episodeId: useProjectStore.getState().currentEpisodeId,
         }),
       });
       if (!resp.ok) throw new Error("Failed");
-      const data = await resp.json();
-      toast.success(`已生成 ${data.updatedCount}/${data.totalShots} 个镜头的首尾帧提示词`);
+      const data = (await resp.json()) as {
+        mode?: string;
+        taskId?: string;
+        updatedCount?: number;
+        totalShots?: number;
+      };
+
+      if (data.mode === "async" && data.taskId) {
+        const episodeId = useProjectStore.getState().currentEpisodeId;
+        for (;;) {
+          const progress = await fetchGenerationProgress(project.id, episodeId);
+          if (progress) setKeyframeProgress(progress);
+
+          const tasksRes = await apiFetch(
+            `/api/projects/${project.id}/tasks?ids=${data.taskId}`,
+          );
+          const tasks = tasksRes.ok
+            ? ((await tasksRes.json()) as {
+                tasks?: Array<{ status: string; error?: string }>;
+              }).tasks ?? []
+            : [];
+          const task = tasks[0];
+          if (task && (task.status === "completed" || task.status === "failed")) {
+            if (task.status === "failed") {
+              throw new Error(task.error || "生成失败");
+            }
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+        toast.success("首尾帧提示词生成完成");
+      } else {
+        toast.success(`已生成 ${data.updatedCount}/${data.totalShots} 个镜头的首尾帧提示词`);
+      }
       await fetchProject(project.id, currentEpisodeId || undefined, selectedVersionId || undefined);
     } catch (err) {
-      toast.error("生成首尾帧提示词失败");
+      toast.error(err instanceof Error ? err.message : "生成首尾帧提示词失败");
       console.error(err);
     } finally {
+      setKeyframeProgress(null);
       setGeneratingKeyframeAssets(false);
     }
   }
@@ -936,7 +986,9 @@ export default function EpisodeStoryboardPage() {
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  {generatingKeyframeAssets ? "生成中…" : "生成首尾帧提示词"}
+                  {generatingKeyframeAssets
+                    ? `生成中 ${keyframeProgress ? `${keyframeProgress.done}/${keyframeProgress.total}` : "…"}`
+                    : "生成首尾帧提示词"}
                 </Button>
                 <Button
                   onClick={() => handleBatchGenerateFrames(false)}

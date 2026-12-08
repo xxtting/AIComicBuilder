@@ -365,6 +365,7 @@ export const tasks = sqliteTable("tasks", {
       "script_parse",
       "character_extract",
       "character_image",
+      "keyframe_prompt_generate",
       "shot_split",
       "frame_generate",
       "video_generate",
