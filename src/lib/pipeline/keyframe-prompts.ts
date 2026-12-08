@@ -11,6 +11,7 @@ import { eq, and, asc, inArray } from "drizzle-orm";
 import { resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
+import { extractJSON } from "@/lib/ai/ai-sdk";
 import { buildKeyframePromptsRequest } from "@/lib/ai/prompts/keyframe-prompts";
 import { insertAssetVersion, getActiveAsset } from "@/lib/shot-asset-utils";
 import { mapWithConcurrency, getBatchConcurrencyLimit } from "@/lib/utils/concurrency";
@@ -204,18 +205,45 @@ export async function generateKeyframePrompts(
           temperature: 0.5,
         });
 
-        const jsonMatch = result.match(/\[[\s\S]*\]/);
-        if (!jsonMatch) {
-          throw new Error(`Shot ${shot.sequence}: invalid JSON response`);
+        // Extract the JSON block properly. A greedy /\[[\s\S]*\]/ match breaks
+        // as soon as the response contains a nested array (e.g. "characters":
+        // ["..."]) — it would swallow the closing braces in between.
+        const parsed = JSON.parse(extractJSON(result)) as unknown;
+        const entries = Array.isArray(parsed)
+          ? (parsed as unknown[])
+          : Array.isArray((parsed as { shots?: unknown[] })?.shots)
+            ? ((parsed as { shots: unknown[] }).shots)
+            : [parsed];
+        const entry = (entries.find(
+          (e) => (e as { shotSequence?: number })?.shotSequence === shot.sequence,
+        ) ?? entries[0]) as
+          | {
+              shotSequence?: number;
+              characters?: string[];
+              prompts?: string[] | { firstFrame?: string; lastFrame?: string };
+              startFrame?: string;
+              endFrame?: string;
+            }
+          | undefined;
+
+        if (!entry) {
+          throw new Error(`Shot ${shot.sequence}: no shot entry in the response`);
         }
-        const parsed = JSON.parse(jsonMatch[0]) as Array<{
-          shotSequence: number;
-          characters?: string[];
-          prompts: string[];
-        }>;
-        const entry = parsed.find((e) => e.shotSequence === shot.sequence) || parsed[0];
-        if (!entry || !Array.isArray(entry.prompts) || entry.prompts.length < 2) {
-          throw new Error(`Shot ${shot.sequence}: expected 2 prompts (first/last frame)`);
+
+        // The prompt shape differs per model: MiniMax returns
+        // prompts: { firstFrame, lastFrame }, others return prompts: [a, b].
+        const prompts = entry.prompts;
+        const firstFrame = Array.isArray(prompts)
+          ? prompts[0]
+          : (prompts?.firstFrame ?? entry.startFrame);
+        const lastFrame = Array.isArray(prompts)
+          ? prompts[1]
+          : (prompts?.lastFrame ?? entry.endFrame);
+
+        if (!firstFrame || !lastFrame) {
+          throw new Error(
+            `Shot ${shot.sequence}: expected first/last frame prompts, got ${JSON.stringify(prompts).slice(0, 120)}`,
+          );
         }
 
         // Use LLM-provided per-shot character list (only visible chars in this shot).
@@ -224,7 +252,7 @@ export async function generateKeyframePrompts(
           shotId: shot.id,
           type: "first_frame",
           sequenceInType: 0,
-          prompt: entry.prompts[0],
+          prompt: firstFrame,
           status: "pending",
           characters: charsForShot,
         });
@@ -232,7 +260,7 @@ export async function generateKeyframePrompts(
           shotId: shot.id,
           type: "last_frame",
           sequenceInType: 0,
-          prompt: entry.prompts[1],
+          prompt: lastFrame,
           status: "pending",
           characters: charsForShot,
         });
