@@ -10,6 +10,7 @@ import { getModelMaxDuration } from "@/lib/ai/model-limits";
 import { eq } from "drizzle-orm";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion } from "@/lib/shot-asset-utils";
+import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
 async function getVersionedUploadDirFromPipeline(versionId: string | null | undefined): Promise<string> {
   if (!versionId) return process.env.UPLOAD_DIR || "./uploads";
@@ -48,9 +49,10 @@ export async function handleVideoGenerate(task: Task) {
     .where(eq(characters.projectId, shot.projectId));
 
   const versionedUploadDir = await getVersionedUploadDirFromPipeline(shot.versionId);
-  const videoProvider = resolveVideoProvider(payload.modelConfig, versionedUploadDir);
+  const modelConfig = await resolveTaskModelConfig(payload);
+  const videoProvider = resolveVideoProvider(modelConfig, versionedUploadDir);
 
-  const videoModelId = payload.modelConfig?.video?.modelId;
+  const videoModelId = modelConfig?.video?.modelId;
   const modelMaxDuration = getModelMaxDuration(videoModelId);
   const effectiveDuration = Math.min(shot.duration ?? 10, modelMaxDuration);
 
@@ -99,7 +101,7 @@ export async function handleVideoGenerate(task: Task) {
 
   // Best-effort video quality check — does not block or fail generation
   try {
-    const textProvider = resolveAIProvider(payload.modelConfig);
+    const textProvider = resolveAIProvider(modelConfig);
     if (textProvider) {
       const qualityResult = await checkVideoQuality(
         textProvider,

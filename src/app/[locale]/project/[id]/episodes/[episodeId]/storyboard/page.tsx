@@ -226,6 +226,55 @@ export default function EpisodeStoryboardPage() {
     setSelectedVersionId(null); // derived value will auto-select latest
   }
 
+  /**
+   * Follow background generation tasks until every one of them finished.
+   *
+   * Batch frame/video generation renders minutes of GPU work, so it runs as
+   * queued tasks instead of one long HTTP request (which every proxy and
+   * browser times out on). The task list is polled until nothing is
+   * pending/running anymore.
+   */
+  async function waitForTasks(
+    projectId: string,
+    taskIds: string[],
+    onProgress?: (completed: number, failedShotIds: string[]) => void
+  ): Promise<{ failedShotIds: string[] }> {
+    const ids = taskIds.join(",");
+    const failedShotIds: string[] = [];
+    const deadline = Date.now() + 60 * 60 * 1000;
+
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (Date.now() > deadline) {
+        throw new Error("Generation timed out");
+      }
+      let tasks: Array<{ id: string; status: string; error?: string; payload?: { shotId?: string } }> = [];
+      try {
+        const res = await apiFetch(`/api/projects/${projectId}/tasks?ids=${encodeURIComponent(ids)}`);
+        if (!res.ok) continue;
+        const data = (await res.json()) as { tasks?: typeof tasks };
+        tasks = data.tasks ?? [];
+      } catch {
+        continue;
+      }
+      if (tasks.length === 0) continue;
+
+      const settled = tasks.filter((t) => t.status === "completed" || t.status === "failed");
+      const failed = tasks.filter((t) => t.status === "failed");
+      failedShotIds.length = 0;
+      for (const t of failed) {
+        const shotId = t.payload?.shotId;
+        if (shotId) failedShotIds.push(shotId);
+      }
+      onProgress?.(settled.length, failedShotIds);
+
+      if (settled.length === tasks.length) {
+        return { failedShotIds };
+      }
+    }
+  }
+
+
   async function handleBatchGenerateFrames(overwrite = false) {
     if (!project) return;
     if (!imageGuard()) return;
@@ -242,14 +291,33 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "batch_frame_generate",
-          payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId },
+          payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
           episodeId: useProjectStore.getState().currentEpisodeId,
         }),
       });
-      const data = await response.json() as { results: Array<{ shotId?: string; status: string }> };
-      const failedIds = (data.results || []).filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
-      const totalProcessed = data.results?.length || targets.length;
+      const data = (await response.json()) as {
+        mode?: string;
+        taskIds?: string[];
+        results?: Array<{ shotId?: string; status: string }>;
+      };
+
+      let failedIds: string[] = [];
+      let totalProcessed = targets.length;
+
+      if (data.mode === "async" && data.taskIds?.length) {
+        // Background tasks: poll until every frame is rendered.
+        const outcome = await waitForTasks(project.id, data.taskIds, (completed, failed) =>
+          setBatchProgress({ total: data.taskIds!.length, completed, failed })
+        );
+        failedIds = outcome.failedShotIds;
+        totalProcessed = data.taskIds.length;
+      } else {
+        const results = data.results || [];
+        failedIds = results.filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
+        totalProcessed = results.length || targets.length;
+      }
+
       setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
 
       if (failedIds.length > 0) {
@@ -286,14 +354,33 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "batch_video_generate",
-          payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId },
+          payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
           episodeId: useProjectStore.getState().currentEpisodeId,
         }),
       });
-      const data = await response.json() as { results: Array<{ shotId?: string; status: string }> };
-      const failedIds = (data.results || []).filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
-      const totalProcessed = data.results?.length || targets.length;
+      const data = (await response.json()) as {
+        mode?: string;
+        taskIds?: string[];
+        results?: Array<{ shotId?: string; status: string }>;
+      };
+
+      let failedIds: string[] = [];
+      let totalProcessed = targets.length;
+
+      if (data.mode === "async" && data.taskIds?.length) {
+        // Background tasks: poll until every clip is rendered.
+        const outcome = await waitForTasks(project.id, data.taskIds, (completed, failed) =>
+          setBatchProgress({ total: data.taskIds!.length, completed, failed })
+        );
+        failedIds = outcome.failedShotIds;
+        totalProcessed = data.taskIds.length;
+      } else {
+        const results = data.results || [];
+        failedIds = results.filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
+        totalProcessed = results.length || targets.length;
+      }
+
       setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
 
       if (failedIds.length > 0) {

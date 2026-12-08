@@ -1,6 +1,9 @@
+import path from "path";
 import { db } from "@/lib/db";
-import { shots, characters, projects, episodes, characterCostumes } from "@/lib/db/schema";
+import { shots, characters, projects, episodes, characterCostumes, storyboardVersions } from "@/lib/db/schema";
 import { resolveImageProvider } from "@/lib/ai/provider-factory";
+import { ratioToImageOpts } from "@/lib/ai/image-options";
+import { resolveTaskModelConfig } from "./resolve-task-model-config";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import {
   buildFirstFramePrompt,
@@ -17,6 +20,8 @@ export async function handleFrameGenerate(task: Task) {
     projectId: string;
     userId?: string;
     modelConfig?: ModelConfigPayload;
+    /** Canvas ratio requested by the UI ("16:9" | "9:16" | "1:1"). */
+    ratio?: string;
   };
 
   const [shot] = await db
@@ -71,7 +76,26 @@ export async function handleFrameGenerate(task: Task) {
     .orderBy(desc(shots.sequence))
     .limit(1);
 
-  const ai = resolveImageProvider(payload.modelConfig);
+  // Versioned uploads: assets of a storyboard version live in their own
+  // folder, otherwise a version switch would overwrite the previous render.
+  let uploadDir = process.env.UPLOAD_DIR || "./uploads";
+  if (shot.versionId) {
+    const [version] = await db
+      .select({ label: storyboardVersions.label, projectId: storyboardVersions.projectId })
+      .from(storyboardVersions)
+      .where(eq(storyboardVersions.id, shot.versionId));
+    if (version) {
+      uploadDir = path.join(process.env.UPLOAD_DIR || "./uploads", "projects", version.projectId, version.label);
+    }
+  }
+
+  const modelConfig = await resolveTaskModelConfig(payload);
+  const ai = resolveImageProvider(modelConfig, uploadDir);
+
+  // The app asks for a large canvas, but the diffusion model has a native
+  // sweet spot — the ComfyUI provider clamps it. Keep the ratio explicit so
+  // 16:9 / 9:16 / 1:1 actually change the output shape.
+  const imageOpts = ratioToImageOpts(payload.ratio);
 
   const userId = payload.userId ?? "";
   const projectId = payload.projectId;
@@ -169,8 +193,10 @@ export async function handleFrameGenerate(task: Task) {
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
+    ...imageOpts,
     quality: "hd",
     referenceImages: charRefImages,
+    referenceLabels: relevantChars.map((c) => c.name),
   });
 
   // Generate last frame
@@ -183,8 +209,10 @@ export async function handleFrameGenerate(task: Task) {
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
   const lastFramePath = await ai.generateImage(lastFramePrompt, {
+    ...imageOpts,
     quality: "hd",
     referenceImages: [firstFramePath, ...charRefImages],
+    referenceLabels: ["首帧/First Frame", ...relevantChars.map((c) => c.name)],
   });
 
   // Patch asset rows with the resulting file URLs (or insert if they didn't

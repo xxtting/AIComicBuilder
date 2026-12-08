@@ -68,15 +68,7 @@ import { buildKeyframePromptsRequest } from "@/lib/ai/prompts/keyframe-prompts";
 // generation easily outlives the old 300s cap.
 export const maxDuration = 1800;
 
-/** Map user-facing ratio string to ImageOptions fields */
-function ratioToImageOpts(ratio?: string): { aspectRatio?: string; size?: string } {
-  switch (ratio) {
-    case "16:9":  return { aspectRatio: "16:9", size: "2560x1440" };
-    case "9:16":  return { aspectRatio: "9:16", size: "1440x2560" };
-    case "1:1":   return { aspectRatio: "1:1",  size: "2048x2048" };
-    default:      return { aspectRatio: "16:9", size: "2560x1440" };
-  }
-}
+import { ratioToImageOpts } from "@/lib/ai/image-options";
 
 /** Fetch characters linked to an episode via episode_characters, or all project characters if no episode. */
 async function getEpisodeCharacters(projectId: string, epId?: string | null) {
@@ -1567,6 +1559,35 @@ async function handleBatchFrameGenerate(
 
   console.log(`[BatchFrameGenerate] Total: ${allShots.length} shots, need: ${needProcess.length}, skip: ${skipCount}, characters: ${frameCharacters.length}`);
 
+  // ── Async mode ──
+  // Rendering a frame takes minutes on a consumer GPU, so a synchronous
+  // request either exceeds every proxy/browser timeout or gets cancelled
+  // half-way through. In async mode the per-shot work is queued as
+  // background tasks and the client follows the progress by polling
+  // GET /api/projects/:id/tasks.
+  if (payload?.async === true) {
+    const taskIds: string[] = [];
+    for (const shot of needProcess) {
+      const task = await enqueueTask({
+        type: "frame_generate",
+        projectId,
+        episodeId: episodeId ?? shot.episodeId ?? undefined,
+        payload: {
+          shotId: shot.id,
+          projectId,
+          userId,
+          ratio: (payload?.ratio as string) || undefined,
+        },
+      });
+      taskIds.push(task.id);
+    }
+    console.log(`[BatchFrameGenerate] Queued ${taskIds.length} frame_generate tasks (async)`);
+    return NextResponse.json(
+      { mode: "async", taskIds, total: taskIds.length, skipped: skipCount },
+      { status: 202 }
+    );
+  }
+
   const frameFirstSlots = await resolveSlotContents("frame_generate_first", { userId, projectId });
   const frameLastSlots = await resolveSlotContents("frame_generate_last", { userId, projectId });
 
@@ -1969,6 +1990,33 @@ async function handleBatchVideoGenerate(
   });
   if (eligible.length === 0) {
     return NextResponse.json({ results: [], message: "No eligible shots" });
+  }
+
+  // ── Async mode ──
+  // A video render takes ~90s per clip; a batch of them must not keep one
+  // HTTP request open. Queue the clips as background tasks and let the
+  // client poll GET /api/projects/:id/tasks.
+  if (payload?.async === true) {
+    const taskIds: string[] = [];
+    for (const shot of eligible) {
+      const task = await enqueueTask({
+        type: "video_generate",
+        projectId,
+        episodeId: episodeId ?? shot.episodeId ?? undefined,
+        payload: {
+          shotId: shot.id,
+          projectId,
+          userId,
+          ratio: (payload?.ratio as string) || "16:9",
+        },
+      });
+      taskIds.push(task.id);
+    }
+    console.log(`[BatchVideoGenerate] Queued ${taskIds.length} video_generate tasks (async)`);
+    return NextResponse.json(
+      { mode: "async", taskIds, total: taskIds.length },
+      { status: 202 }
+    );
   }
 
   const batchCharacters = await getEpisodeCharacters(projectId, episodeId);

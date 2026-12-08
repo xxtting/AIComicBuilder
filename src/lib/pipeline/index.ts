@@ -1,22 +1,25 @@
 import { registerHandlers } from "@/lib/task-queue";
-import { handleScriptOutline } from "./script-outline";
-import { handleScriptParse } from "./script-parse";
-import { handleCharacterExtract } from "./character-extract";
-import { handleCharacterImage } from "./character-image";
-import { handleShotSplit } from "./shot-split";
-import { handleFrameGenerate } from "./frame-generate";
-import { handleVideoGenerate } from "./video-generate";
-import { handleVideoAssemble } from "./video-assemble";
 
+/**
+ * Register the pipeline handlers with the task worker.
+ *
+ * Each handler is wrapped in a dynamic import on purpose: the worker starts
+ * once (from instrumentation.ts) and then lives for the whole server
+ * lifetime. A static import would pin the module version that existed at
+ * boot, so a code change would only take effect after a server restart —
+ * in development that means the task worker silently runs old code.
+ * The dynamic import re-resolves the module on every call, so the worker
+ * always executes the current implementation.
+ */
 export function registerPipelineHandlers() {
   registerHandlers({
-    script_outline: handleScriptOutline,
-    script_parse: handleScriptParse,
-    character_extract: handleCharacterExtract,
-    character_image: handleCharacterImage,
-    shot_split: handleShotSplit,
-    frame_generate: handleFrameGenerate,
-    video_generate: handleVideoGenerate,
-    video_assemble: handleVideoAssemble,
+    script_outline: async (task) => (await import("./script-outline")).handleScriptOutline(task),
+    script_parse: async (task) => (await import("./script-parse")).handleScriptParse(task),
+    character_extract: async (task) => (await import("./character-extract")).handleCharacterExtract(task),
+    character_image: async (task) => (await import("./character-image")).handleCharacterImage(task),
+    shot_split: async (task) => (await import("./shot-split")).handleShotSplit(task),
+    frame_generate: async (task) => (await import("./frame-generate")).handleFrameGenerate(task),
+    video_generate: async (task) => (await import("./video-generate")).handleVideoGenerate(task),
+    video_assemble: async (task) => (await import("./video-assemble")).handleVideoAssemble(task),
   });
 }
