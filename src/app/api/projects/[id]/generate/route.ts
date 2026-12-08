@@ -1567,6 +1567,9 @@ async function handleBatchFrameGenerate(
         type: "frame_generate",
         projectId,
         episodeId: episodeId ?? shot.episodeId ?? undefined,
+        // Rendering needs a live ComfyUI box. A long outage must not burn the
+        // task: retry with backoff for a long time instead.
+        maxRetries: 50,
         payload: {
           shotId: shot.id,
           projectId,
@@ -1998,6 +2001,7 @@ async function handleBatchVideoGenerate(
         type: "video_generate",
         projectId,
         episodeId: episodeId ?? shot.episodeId ?? undefined,
+        maxRetries: 50,
         payload: {
           shotId: shot.id,
           projectId,
