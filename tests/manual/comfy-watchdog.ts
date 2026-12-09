@@ -12,14 +12,12 @@ async function reachable(url: string): Promise<boolean> {
   }
 }
 
-/** Find another host on the LAN that serves ComfyUI (the box may get a new DHCP lease). */
 async function scanLan(): Promise<string | null> {
   const targets: string[] = [];
   for (let i = 1; i < 255; i++) targets.push(`http://192.168.0.${i}:8188`);
   const found: string[] = [];
-  const batch = 32;
-  for (let i = 0; i < targets.length; i += batch) {
-    const slice = targets.slice(i, i + batch);
+  for (let i = 0; i < targets.length; i += 32) {
+    const slice = targets.slice(i, i + 32);
     const results = await Promise.all(slice.map((t) => reachable(t)));
     slice.forEach((t, idx) => { if (results[idx]) found.push(t); });
   }
@@ -58,22 +56,26 @@ function repointBaseUrl(url: string) {
 
 async function main() {
   let ticks = 0;
+  // Only resume after an offline -> online transition. While ComfyUI never
+  // went down, a manual pause must stay in place.
+  let sawOffline = false;
   for (;;) {
     ticks++;
     if (await reachable(PRIMARY)) {
-      console.log(new Date().toLocaleTimeString('zh-CN'), 'ComfyUI 在线 -> 恢复队列');
-      resumeQueue();
-      return;
-    }
-    console.log(new Date().toLocaleTimeString('zh-CN'), 'ComfyUI 离线');
-    if (ticks % 4 === 0) {
-      const found = await scanLan();
-      if (found) {
-        console.log('在局域网找到 ComfyUI:', found);
-        repointBaseUrl(found);
-        if (await reachable(found)) {
-          resumeQueue();
-          return;
+      if (sawOffline) {
+        console.log(new Date().toLocaleTimeString('zh-CN'), 'ComfyUI 恢复 -> 恢复队列');
+        resumeQueue();
+        return;
+      }
+      console.log(new Date().toLocaleTimeString('zh-CN'), 'ComfyUI 在线（等待离线->上线切换）');
+    } else {
+      sawOffline = true;
+      console.log(new Date().toLocaleTimeString('zh-CN'), 'ComfyUI 离线');
+      if (ticks % 4 === 0) {
+        const found = await scanLan();
+        if (found) {
+          console.log('在局域网找到 ComfyUI:', found);
+          repointBaseUrl(found);
         }
       }
     }
