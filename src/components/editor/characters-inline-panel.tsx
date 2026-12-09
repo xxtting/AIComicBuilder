@@ -98,7 +98,10 @@ export function CharactersInlinePanel({
       });
       const data = (await response.json()) as { mode?: string; taskId?: string };
       if (data.mode === "async" && data.taskId) {
-        await waitForTasks(projectId, [data.taskId]);
+        const outcome = await waitForTasks(projectId, [data.taskId]);
+        if (outcome.timedOut) {
+          toast.info(tCommon("backgroundGenerationRunning"));
+        }
       }
       onUpdate();
     } catch (err) {

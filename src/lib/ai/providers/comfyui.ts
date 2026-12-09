@@ -490,9 +490,9 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
         headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
         signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
+      // Any HTTP answer means the box is up. A 404 just means this build of
+      // ComfyUI has no /system_stats endpoint — that is not an outage.
+      void res;
     } catch (err) {
       throw new Error(
         `ComfyUI 不可达 (${this.baseUrl}): ${err instanceof Error ? err.message : String(err)}`,

@@ -111,7 +111,10 @@ export function CharacterCard({
       });
       const data = (await response.json()) as { mode?: string; taskId?: string };
       if (data.mode === "async" && data.taskId) {
-        await waitForTasks(projectId, [data.taskId]);
+        const outcome = await waitForTasks(projectId, [data.taskId]);
+        if (outcome.timedOut) {
+          toast.info(t("common.backgroundGenerationRunning"));
+        }
       }
     } catch (err) {
       console.error("Character image error:", err);

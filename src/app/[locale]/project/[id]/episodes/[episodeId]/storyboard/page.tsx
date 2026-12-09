@@ -256,6 +256,7 @@ export default function EpisodeStoryboardPage() {
 
       let failedIds: string[] = [];
       let totalProcessed = targets.length;
+      let stillRunning = false;
 
       if (data.mode === "async" && data.taskIds?.length) {
         // Background tasks: poll until every frame is rendered.
@@ -265,15 +266,23 @@ export default function EpisodeStoryboardPage() {
         });
         failedIds = outcome.failedShotIds;
         totalProcessed = data.taskIds.length;
+        stillRunning = outcome.timedOut;
       } else {
         const results = data.results || [];
         failedIds = results.filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
         totalProcessed = results.length || targets.length;
       }
 
-      setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
+      if (stillRunning) {
+        // The browser stopped waiting; the server keeps rendering.
+        toast.info(t("common.backgroundGenerationRunning"));
+      } else {
+        setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
+      }
 
-      if (failedIds.length > 0) {
+      if (stillRunning) {
+        // keep the progress panel as-is (it shows the live counter)
+      } else if (failedIds.length > 0) {
         setLastFailedShots(failedIds);
         toast.error(`${failedIds.length}/${totalProcessed} shots failed`);
       } else {
@@ -320,6 +329,7 @@ export default function EpisodeStoryboardPage() {
 
       let failedIds: string[] = [];
       let totalProcessed = targets.length;
+      let stillRunning = false;
 
       if (data.mode === "async" && data.taskIds?.length) {
         // Background tasks: poll until every clip is rendered.
@@ -329,15 +339,22 @@ export default function EpisodeStoryboardPage() {
         });
         failedIds = outcome.failedShotIds;
         totalProcessed = data.taskIds.length;
+        stillRunning = outcome.timedOut;
       } else {
         const results = data.results || [];
         failedIds = results.filter((r) => r.status === "error").map((r) => r.shotId!).filter(Boolean);
         totalProcessed = results.length || targets.length;
       }
 
-      setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
+      if (stillRunning) {
+        toast.info(t("common.backgroundGenerationRunning"));
+      } else {
+        setBatchProgress({ total: totalProcessed, completed: totalProcessed, failed: failedIds });
+      }
 
-      if (failedIds.length > 0) {
+      if (stillRunning) {
+        // keep the live progress panel
+      } else if (failedIds.length > 0) {
         setLastFailedShots(failedIds);
         toast.error(`${failedIds.length}/${totalProcessed} shots failed`);
       } else {

@@ -18,7 +18,8 @@
     "batchPartialFailed": "一部のアイテムの生成に失敗しました。後でもう一度お試しください。",
     "promptTemplates": "プロンプト管理",
     "upload": "アップロード",
-    "uploadFailed": "アップロードに失敗しました。もう一度お試しください。"
+    "uploadFailed": "アップロードに失敗しました。もう一度お試しください。",
+    "backgroundGenerationRunning": "バックグラウンドで生成中です。進捗は後で更新して確認してください。"
   },
   "dashboard": {
     "title": "マイプロジェクト",
