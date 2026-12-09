@@ -4,7 +4,7 @@ import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
 import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
-import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents } from "@/lib/db/schema";
+import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks } from "@/lib/db/schema";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory, type AgentConfig } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
 import { resolveStoredModelConfig, hydrateMissingWorkflows } from "@/lib/ai/server-model-config";
@@ -1561,8 +1561,31 @@ async function handleBatchFrameGenerate(
   // background tasks and the client follows the progress by polling
   // GET /api/projects/:id/tasks.
   if (payload?.async === true) {
+    // Do not queue the same render twice: clicking the button again while a
+    // batch is still queued would render every shot a second time (hours of
+    // wasted GPU time).
+    const queuedRows = await db
+      .select({ payload: tasks.payload })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.type, "frame_generate"),
+          inArray(tasks.status, ["pending", "running"]),
+        ),
+      );
+    const queuedShots = new Set<string>();
+    for (const row of queuedRows) {
+      const shotId = (row.payload as { shotId?: string } | null)?.shotId;
+      if (shotId) queuedShots.add(shotId);
+    }
+
     const taskIds: string[] = [];
+    let alreadyQueued = 0;
     for (const shot of needProcess) {
+      if (queuedShots.has(shot.id)) {
+        alreadyQueued++;
+        continue;
+      }
       const task = await enqueueTask({
         type: "frame_generate",
         projectId,
@@ -1579,7 +1602,10 @@ async function handleBatchFrameGenerate(
       });
       taskIds.push(task.id);
     }
-    console.log(`[BatchFrameGenerate] Queued ${taskIds.length} frame_generate tasks (async)`);
+    console.log(
+      `[BatchFrameGenerate] Queued ${taskIds.length} frame_generate tasks (async)` +
+        (alreadyQueued > 0 ? `, skipped ${alreadyQueued} already queued` : ""),
+    );
     return NextResponse.json(
       { mode: "async", taskIds, total: taskIds.length, skipped: skipCount },
       { status: 202 }

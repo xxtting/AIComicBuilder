@@ -275,7 +275,9 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     this.workflowVideo =
       params?.workflowVideo || process.env.COMFYUI_WORKFLOW_VIDEO || this.workflow;
     this.pollIntervalMs = params?.pollIntervalMs ?? 2000;
-    this.timeoutMs = params?.timeoutMs ?? 15 * 60 * 1000;
+    // A heavy render on a consumer GPU can take longer than 15 minutes
+    // (the turnaround sheet did). Give it room before declaring a timeout.
+    this.timeoutMs = params?.timeoutMs ?? 45 * 60 * 1000;
     this.maxResolution = resolveMaxResolution();
     this.megapixels = resolveMegapixels();
   }
