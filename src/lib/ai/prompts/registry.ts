@@ -1372,6 +1372,17 @@ const frameGenerateFirstDef: PromptDefinition = {
     lines.push(`=== 场景环境 ===`);
     lines.push(sceneDescription);
     lines.push("");
+
+    lines.push(`=== 优先级（最高）===`);
+    lines.push(
+      `「帧描述」决定这一帧的构图、景别、角度、视觉焦点、主体姿态与动作瞬间——它就是本帧的最终画面方案。`,
+    );
+    lines.push(
+      `「场景环境」只提供环境、光线、道具与氛围背景；其中描述的角色站位、朝向与群像排列一律作废，`,
+    );
+    lines.push(`不得据此把画面重新拼成多人并排的群像。`);
+    lines.push(`两者冲突时，一律以「帧描述」为准。`);
+    lines.push("");
     lines.push(`=== 帧描述 ===`);
     lines.push(startFrameDesc);
     lines.push("");
@@ -1448,6 +1459,16 @@ const frameGenerateLastDef: PromptDefinition = {
     lines.push("");
     lines.push(`=== 场景环境 ===`);
     lines.push(sceneDescription);
+    lines.push("");
+    lines.push(`=== 优先级（最高）===`);
+    lines.push(
+      `「帧描述」决定这一帧的构图、景别、角度、视觉焦点、主体姿态与动作瞬间——它就是本帧的最终画面方案。`,
+    );
+    lines.push(
+      `「场景环境」只提供环境、光线、道具与氛围背景；其中描述的角色站位、朝向与群像排列一律作废，`,
+    );
+    lines.push(`不得据此把画面重新拼成多人并排的群像。`);
+    lines.push(`两者冲突时，一律以「帧描述」为准。`);
     lines.push("");
     lines.push(`=== 帧描述 ===`);
     lines.push(endFrameDesc);
