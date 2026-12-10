@@ -12,7 +12,7 @@ import { resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 import { extractJSON } from "@/lib/ai/ai-sdk";
-import { buildKeyframePromptsRequest } from "@/lib/ai/prompts/keyframe-prompts";
+import { buildKeyframePromptsRequest, buildShotLanguagePlan } from "@/lib/ai/prompts/keyframe-prompts";
 import { insertAssetVersion, getActiveAsset } from "@/lib/shot-asset-utils";
 import { mapWithConcurrency, getBatchConcurrencyLimit } from "@/lib/utils/concurrency";
 import type { Task } from "@/lib/task-queue";
@@ -194,7 +194,11 @@ export async function generateKeyframePrompts(
             description: c.description,
             visualHint: c.visualHint,
           })),
-          visualStyle
+          visualStyle,
+          // Deterministic shot-language rotation: without it the model picks
+          // the same framing for nearly every shot and the episode turns into
+          // one long group portrait.
+          buildShotLanguagePlan(shot.sequence),
         );
         const promptRequest = kfRelationsText
           ? basePromptRequest + kfRelationsText
