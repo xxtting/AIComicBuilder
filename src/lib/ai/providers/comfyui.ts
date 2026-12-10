@@ -250,6 +250,41 @@ export function pickImageFile(files: ComfyUIOutputFile[]): ComfyUIOutputFile | u
 
 // ── Provider ────────────────────────────────────────────────────────────────
 
+
+/**
+ * Override the sampler step count when COMFYUI_STEPS is set.
+ *
+ * On a 10GB card the Qwen-Image workflow runs ~44s per step (the weights
+ * stream in and out of VRAM), so 25 steps is ~18 minutes per image. Fewer
+ * steps trades a little detail for a lot of time.
+ */
+export function resolveSteps(
+  env: Record<string, string | undefined> = process.env,
+): number | undefined {
+  const raw = env.COMFYUI_STEPS;
+  if (!raw || raw.trim() === "") return undefined;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    console.warn(`[comfyui] invalid COMFYUI_STEPS="${raw}", ignoring`);
+    return undefined;
+  }
+  return Math.floor(parsed);
+}
+
+export function applyStepOverride(graph: Record<string, unknown>): void {
+  const steps = resolveSteps();
+  if (!steps) return;
+  for (const node of Object.values(graph)) {
+    const n = node as { class_type?: string; inputs?: Record<string, unknown> };
+    if (!n || typeof n !== "object" || !n.inputs) continue;
+    if (typeof n.class_type === "string" && /sampler/i.test(n.class_type)) {
+      if (typeof n.inputs.steps === "number") {
+        n.inputs.steps = steps;
+      }
+    }
+  }
+}
+
 export class ComfyUIProvider implements AIProvider, VideoProvider {
   private apiKey: string;
   private baseUrl: string;
@@ -419,14 +454,21 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       if (!parsed || typeof parsed !== "object") {
         throw new Error("workflow template is not a JSON object");
       }
+      let graph: Record<string, unknown>;
       if (isUIGraph(parsed)) {
         const inputTypes = await this.fetchInputTypes();
-        return convertUItoAPI(parsed as ComfyUIGraph, inputTypes) as unknown as Record<string, unknown>;
+        graph = convertUItoAPI(parsed as ComfyUIGraph, inputTypes) as unknown as Record<
+          string,
+          unknown
+        >;
+      } else {
+        if (!isAPIGraph(parsed)) {
+          throw new Error("workflow template is neither API format nor UI format");
+        }
+        graph = parsed as Record<string, unknown>;
       }
-      if (!isAPIGraph(parsed)) {
-        throw new Error("workflow template is neither API format nor UI format");
-      }
-      return parsed as Record<string, unknown>;
+      applyStepOverride(graph);
+      return graph;
     } catch (err) {
       throw new Error(
         `ComfyUI: invalid workflow template JSON (${err instanceof Error ? err.message : String(err)})`,
