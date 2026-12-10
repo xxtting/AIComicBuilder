@@ -378,6 +378,12 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
 
     await this.assertReachable();
 
+    // Video models are big (MiniMax H3 int8 + video/audio VAEs). If the image
+    // model is still cached in VRAM, ComfyUI has to stream the video weights
+    // in and out of VRAM on every step — measured 6 minutes instead of ~90
+    // seconds. Evicting the cached models first is a cheap fix.
+    await this.freeMemory();
+
     const dims = resolveDimensions(undefined, params.ratio);
     const uploadedRefs = await this.uploadImages(params.referenceImages ?? []);
 
@@ -528,6 +534,24 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
    * Without this the provider throws an opaque "fetch failed" and the task
    * queue burns through every pending job in seconds.
    */
+
+  /** Best-effort: ask ComfyUI to drop cached models and free VRAM. */
+  private async freeMemory(): Promise<void> {
+    try {
+      await fetch(`${this.baseUrl}/free`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
+        },
+        body: JSON.stringify({ unload_models: true, free_memory: true }),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      // Best effort only — a failed cleanup must not break the render.
+    }
+  }
+
   private async assertReachable(): Promise<void> {
     try {
       const res = await fetch(`${this.baseUrl}/system_stats`, {
