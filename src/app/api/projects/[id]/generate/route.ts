@@ -1507,6 +1507,11 @@ async function handleBatchFrameGenerate(
   const shotWhereConditions = [eq(shots.projectId, projectId)];
   if (batchVersionId) shotWhereConditions.push(eq(shots.versionId, batchVersionId));
   if (episodeId) shotWhereConditions.push(eq(shots.episodeId, episodeId));
+  // Optional: restrict the run to specific shots (sample / spot re-render).
+  const shotIdsFilter = Array.isArray(payload?.shotIds)
+    ? (payload?.shotIds as string[]).filter(Boolean)
+    : [];
+  if (shotIdsFilter.length > 0) shotWhereConditions.push(inArray(shots.id, shotIdsFilter));
   const allShots = await db
     .select()
     .from(shots)
@@ -1996,6 +2001,11 @@ async function handleBatchVideoGenerate(
   const shotWhereConditions = [eq(shots.projectId, projectId)];
   if (batchVersionId) shotWhereConditions.push(eq(shots.versionId, batchVersionId));
   if (episodeId) shotWhereConditions.push(eq(shots.episodeId, episodeId));
+  // Optional: restrict the run to specific shots (sample / spot re-render).
+  const shotIdsFilter = Array.isArray(payload?.shotIds)
+    ? (payload?.shotIds as string[]).filter(Boolean)
+    : [];
+  if (shotIdsFilter.length > 0) shotWhereConditions.push(inArray(shots.id, shotIdsFilter));
   const allShots = await db
     .select()
     .from(shots)
@@ -3851,6 +3861,10 @@ async function handleGenerateKeyframePrompts(
         episodeId,
         versionId: payload?.versionId as string | undefined,
         overwrite: payload?.overwrite === true,
+        // Optional: limit the run to specific shots (sample / spot re-render).
+        shotIds: Array.isArray(payload?.shotIds)
+          ? (payload?.shotIds as string[]).filter(Boolean)
+          : undefined,
       },
     });
     console.log(`[GenerateKeyframePrompts] Queued keyframe_prompt_generate task ${task.id}`);

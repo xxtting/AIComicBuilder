@@ -33,6 +33,8 @@ export interface KeyframePromptsParams {
   modelConfig?: ModelConfigPayload;
   /** Regenerate even when the shot already has first/last frame prompts. */
   overwrite?: boolean;
+  /** Restrict the run to these shots (sample / partial re-render). */
+  shotIds?: string[];
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -99,6 +101,16 @@ export async function generateKeyframePrompts(
 
   if (allShots.length === 0) {
     throw new Error("No shots found");
+  }
+
+  // Optional partial run: only the given shots (sample / spot re-render).
+  if (params.shotIds && params.shotIds.length > 0) {
+    const wanted = new Set(params.shotIds);
+    const filtered = allShots.filter((s) => wanted.has(s.id));
+    console.log(
+      `[GenerateKeyframePrompts] restricted to ${filtered.length}/${allShots.length} shots by shotIds`,
+    );
+    allShots = filtered;
   }
 
   const projectCharacters = await getEpisodeCharacters(projectId, episodeId);
@@ -306,6 +318,7 @@ export async function handleKeyframePromptGenerate(task: Task) {
     episodeId?: string;
     versionId?: string;
     overwrite?: boolean;
+    shotIds?: string[];
     modelConfig?: ModelConfigPayload;
   };
 
@@ -316,6 +329,7 @@ export async function handleKeyframePromptGenerate(task: Task) {
     episodeId: payload.episodeId,
     versionId: payload.versionId,
     overwrite: payload.overwrite,
+    shotIds: payload.shotIds,
     modelConfig,
   });
 }
