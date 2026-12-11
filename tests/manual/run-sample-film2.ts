@@ -49,12 +49,15 @@ async function main() {
   const inList = shotIds.map((i: string) => `'${i}'`).join(",");
   console.log("shots:", shotRows.length);
 
-  console.log("keyframe prompts...");
-  await api(`/api/projects/${PROJECT}/generate`, {
-    action: "generate_keyframe_prompts",
-    episodeId: EPISODE,
-    payload: { shotIds },
-  });
+  const promptRows = sql(`select count(*) n from shot_assets where shot_id in (${inList})`)[0].n;
+  if (promptRows < shotIds.length * 2) {
+    console.log("keyframe prompts...");
+    await api(`/api/projects/${PROJECT}/generate`, {
+      action: "generate_keyframe_prompts",
+      episodeId: EPISODE,
+      payload: { shotIds },
+    });
+  }
   await waitFor(
     () => sql(`select count(*) n from shot_assets where shot_id in (${inList})`)[0].n >= shotIds.length * 2,
     "keyframe prompts",

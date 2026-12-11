@@ -87,7 +87,7 @@ export async function handleVoiceGenerate(task: Task) {
     // mentioned in their visual description.
     const profile = parseVoiceSummary(summary) ?? {
       gender: /女/.test(row.characterDescription ?? "") ? "女" : "男",
-      ageRange: /十[五六七八九]|少年|少女/.test(row.characterDescription ?? "") ? "少年" : undefined,
+      ageRange: describeAge(row.characterDescription ?? ""),
       timbre: row.characterDescription?.slice(0, 40),
     };
     const voice = pickVoiceForCharacter(profile, row.characterId);
@@ -134,6 +134,50 @@ function stripDirections(text: string): string {
  * Best-effort structured read of the voice summary written by the character
  * extraction step ("15岁男声，沙哑偏低语速").
  */
+function describeAge(description: string): string | undefined {
+  const digits = description.match(/(\d{1,3})\s*岁/);
+  if (digits) {
+    const age = parseInt(digits[1], 10);
+    if (age <= 14) return "儿童";
+    if (age <= 25) return "少年";
+    if (age <= 45) return "青年";
+    return "中老年";
+  }
+  const cn = description.match(/([一二三四五六七八九十]{1,3})岁/);
+  if (cn) {
+    const age = parseChineseNumber(cn[1]);
+    if (Number.isFinite(age)) {
+      if (age <= 14) return "儿童";
+      if (age <= 25) return "少年";
+      if (age <= 45) return "青年";
+      return "中老年";
+    }
+  }
+  if (/少年|少女|孩童/.test(description)) return "少年";
+  if (/中老年|老者|老人/.test(description)) return "中老年";
+  return undefined;
+}
+
+function parseChineseNumber(text: string): number {
+  const map: Record<string, number> = {
+    零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+  };
+  if (text === "十") return 10;
+  if (text.includes("十")) {
+    const parts = text.split("十");
+    const head = parts[0] ? map[parts[0]] : 1;
+    const tail = parts[1] ? map[parts[1]] : 0;
+    if (head !== undefined && tail !== undefined) return head * 10 + tail;
+  }
+  let value = 0;
+  for (const ch of text) {
+    const d = map[ch];
+    if (d === undefined) return NaN;
+    value = value * 10 + d;
+  }
+  return value;
+}
+
 function parseVoiceSummary(summary: string): {
   gender?: string;
   ageRange?: string;
