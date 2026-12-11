@@ -7,7 +7,8 @@
  * This file only builds the per-request user payload.
  *
  * Output style follows the official 即梦 / Seedance inline syntax:
- *   - References are written as `@图片N` (not `@图片N`)
+ *   - References are written as `@图片<序号>` with the real index substituted
+ *     (e.g. `@图片1`), never the literal placeholder `@图片N`.
  *   - Flowing natural-language prose, no structured mapping header, no
  *     "节拍 1/2/3" labels, no 【对白口型】tags
  *   - Dialogue inline as "角色台词：..." appended after the action prose
@@ -35,7 +36,7 @@ export function buildRefVideoPromptRequest(params: {
   const lines: string[] = [];
 
   lines.push(
-    `你会收到以下参考图（顺序严格对应 @图片1、@图片2、@图片3 ...，必须使用 \`@图片N\` 形式，**不能**写成 \`@图片N\`）：`
+    `你会收到以下参考图（顺序严格对应 @图片1、@图片2、@图片3 ...）。引用时必须把 N 替换成实际序号，写成 \`@图片1\`、\`@图片2\` 这种带真实编号的形式，**不能**直接照抄占位符 \`@图片N\`（那样模型无法对应到具体图片）：`
   );
   for (const c of params.characters) {
     const hint = c.visualHint ? `（${c.visualHint}）` : "";
@@ -74,7 +75,7 @@ export function buildRefVideoPromptRequest(params: {
 
   lines.push(``);
   lines.push(`严格要求：`);
-  lines.push(`1. 使用 \`@图片N\` 形式引用所有角色和场景（例：@图片1、@图片2），禁止写成 \`@图片N\``);
+  lines.push(`1. 引用所有角色和场景时必须写出真实序号（例：@图片1（沈砚）、@图片2（破庙）），禁止照抄占位符 \`@图片N\` 而不替换序号`);
   lines.push(`2. 写作风格为连贯的自然散文，把 @图片N 直接嵌入描述里，禁止"节拍 1/2/3"结构化标签`);
   lines.push(`3. 禁止提示词开头写"图像映射：@图片1是 X，@图片2是 Y" 这种单独映射声明行——信息要融进散文`);
   lines.push(`4. 每次 @图片N 后面都必须加括号注释角色/场景名，写成 @图片N（名字）的格式`);

@@ -285,6 +285,35 @@ export function applyStepOverride(graph: Record<string, unknown>): void {
   }
 }
 
+/**
+ * Drop nodes whose placeholders never got a value (for example a LoadImage
+ * for a reference image the caller did not provide) and unlink them.
+ *
+ * Without this a workflow with optional reference slots would submit the
+ * literal placeholder as a filename and ComfyUI would fail the whole job.
+ */
+function pruneUnresolvedNodes(graph: Record<string, unknown>): void {
+  const dead = new Set<string>();
+  for (const [id, node] of Object.entries(graph)) {
+    const inputs = (node as { inputs?: Record<string, unknown> })?.inputs;
+    if (!inputs) continue;
+    if (JSON.stringify(inputs).includes("{{")) dead.add(id);
+  }
+  if (dead.size === 0) return;
+  for (const id of dead) delete graph[id];
+  for (const node of Object.values(graph)) {
+    const inputs = (node as { inputs?: Record<string, unknown> })?.inputs;
+    if (!inputs) continue;
+    for (const [key, value] of Object.entries(inputs)) {
+      if (!Array.isArray(value)) continue;
+      const filtered = value.filter(
+        (link) => !Array.isArray(link) || !dead.has(String(link[0])),
+      );
+      if (filtered.length !== value.length) inputs[key] = filtered;
+    }
+  }
+}
+
 export class ComfyUIProvider implements AIProvider, VideoProvider {
   private apiKey: string;
   private baseUrl: string;
@@ -474,6 +503,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
         graph = parsed as Record<string, unknown>;
       }
       applyStepOverride(graph);
+      pruneUnresolvedNodes(graph);
       return graph;
     } catch (err) {
       throw new Error(
