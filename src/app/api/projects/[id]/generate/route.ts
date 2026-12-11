@@ -5,6 +5,11 @@ import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
 import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks } from "@/lib/db/schema";
+import {
+  matchDialogueCharacter,
+  layoutDialogueRatios,
+  isNarratorSpeaker,
+} from "@/lib/dialogue-matching";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory, type AgentConfig } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
 import { resolveStoredModelConfig, hydrateMissingWorkflows } from "@/lib/ai/server-model-config";
@@ -993,12 +998,43 @@ async function handleBatchCharacterImage(
 
 // --- shot_split: stream shot splitting ---
 
+/**
+ * Find or create the project's narrator character.
+ *
+ * A narration line has no visible speaker, but the dialogue row needs a real
+ * character to point at. The subtitle shows the line without a name.
+ */
+async function ensureNarratorCharacter(
+  projectId: string,
+  projectCharacters: Array<{ id: string; name: string }>,
+): Promise<{ id: string; name: string } | null> {
+  const existing = projectCharacters.find((c) => isNarratorSpeaker(c.name));
+  if (existing) return existing;
+  const [created] = await db
+    .insert(characters)
+    .values({
+      id: genId(),
+      projectId,
+      name: "旁白",
+      description: "画外旁白，声音不属于画面中的任何角色。",
+      scope: "main",
+    })
+    .returning();
+  if (created) {
+    projectCharacters.push(created as unknown as { id: string; name: string });
+  }
+  return created ?? null;
+}
+
 async function handleShotSplitStream(
   projectId: string,
   userId: string,
   modelConfig?: ModelConfig,
   episodeId?: string
 ) {
+  // Speakers that matched no character in the cast. Surfaced in the result
+  // so a lost line is visible instead of silently disappearing.
+  const unmatchedDialogueSpeakers = new Set<string>();
   let script: string | null = null;
   let generationMode: string = "keyframe";
   if (episodeId) {
@@ -1098,9 +1134,23 @@ async function handleShotSplitStream(
         });
         for (let i = 0; i < (shot.dialogues || []).length; i++) {
           const d = shot.dialogues[i];
-          const mc = agentCharacters.find((c) => c.name === d.character);
+          const agentRatios = layoutDialogueRatios((shot.dialogues || []).map((x) => x.text ?? ""));
+          let mc = matchDialogueCharacter(d.character, agentCharacters);
+          if (!mc && isNarratorSpeaker(d.character)) {
+            mc = await ensureNarratorCharacter(projectId, agentCharacters);
+          }
           if (mc) {
-            await db.insert(dialogues).values({ id: genId(), shotId, characterId: mc.id, text: d.text, sequence: i });
+            await db.insert(dialogues).values({
+              id: genId(),
+              shotId,
+              characterId: mc.id,
+              text: d.text,
+              sequence: i,
+              startRatio: agentRatios[i]?.startRatio ?? "0",
+              endRatio: agentRatios[i]?.endRatio ?? "1",
+            });
+          } else {
+            unmatchedDialogueSpeakers.add(d.character);
           }
         }
       }
@@ -1332,11 +1382,17 @@ async function handleShotSplitStream(
     // the user explicitly clicks "生成首尾帧提示词" or "生成参考图提示词".
     // Each generation button writes only its own asset type.
 
-    for (let i = 0; i < (shot.dialogues || []).length; i++) {
+    const shotDialogues = shot.dialogues || [];
+    const dialogueRatios = layoutDialogueRatios(shotDialogues.map((d) => d.text ?? ""));
+    for (let i = 0; i < shotDialogues.length; i++) {
       const dialogue = shot.dialogues[i];
-      const matchedChar = shotCharacters.find(
-        (c: typeof characters.$inferSelect) => c.name === dialogue.character
-      );
+      // Exact-name matching dropped most lines on the floor (the model
+      // writes "沈砚（束发旧纸）", "卖粟汉子", ...), which left the
+      // subtitles empty and the video prompts without any speech.
+      let matchedChar = matchDialogueCharacter(dialogue.character, shotCharacters);
+      if (!matchedChar && isNarratorSpeaker(dialogue.character)) {
+        matchedChar = await ensureNarratorCharacter(projectId, shotCharacters);
+      }
       if (matchedChar) {
         await db.insert(dialogues).values({
           id: genId(),
@@ -1344,12 +1400,21 @@ async function handleShotSplitStream(
           characterId: matchedChar.id,
           text: dialogue.text,
           sequence: i,
+          startRatio: dialogueRatios[i]?.startRatio ?? "0",
+          endRatio: dialogueRatios[i]?.endRatio ?? "1",
         });
+      } else {
+        unmatchedDialogueSpeakers.add(dialogue.character);
       }
     }
   }
 
   console.log(`[ShotSplit] Created ${allShots.length} shots from ${sceneChunks.length} chunks`);
+  if (unmatchedDialogueSpeakers.size > 0) {
+    console.warn(
+      `[ShotSplit] ${unmatchedDialogueSpeakers.size} dialogue speaker(s) matched no character and were dropped: ${[...unmatchedDialogueSpeakers].join(", ")}`,
+    );
+  }
   return NextResponse.json({ shots: allShots.length });
 }
 

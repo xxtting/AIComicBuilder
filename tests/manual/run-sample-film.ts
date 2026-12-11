@@ -7,6 +7,7 @@
  * Usage: node --import ./tests/register.mjs tests/manual/run-sample-film.ts [shotLimit]
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const APP = "http://127.0.0.1:3100";
 const UID = "77f5d503c753465bbb4daa6164620d05";
@@ -50,7 +51,17 @@ async function waitFor(fn: () => boolean, label: string, timeoutMin: number) {
 }
 
 async function main() {
-  const script = sql(`select script from episodes where project_id='${PROJECT}' order by sequence limit 1`)[0]?.script;
+  // A prepared excerpt (first scenes) keeps the sample short; fall back to the
+  // full episode script when there is none.
+  const script =
+    (() => {
+      try {
+        return readFileSync("/tmp/sample_script.txt", "utf8");
+      } catch {
+        return undefined;
+      }
+    })() ??
+    sql(`select script from episodes where project_id='${PROJECT}' order by sequence limit 1`)[0]?.script;
   if (!script) throw new Error("no source script found");
   console.log("script length:", script.length);
 
