@@ -7,6 +7,7 @@ import type { Task } from "@/lib/task-queue";
 import { loadStoredModelSettings } from "@/lib/ai/server-model-config";
 import { extractVoiceSummary } from "@/lib/voice-profile";
 import { pickVoiceForCharacter, synthesizeSpeech } from "@/lib/tts/minimax-tts";
+import { emotionToVoiceParams } from "@/lib/tts/minimax-tts";
 
 const uploadDir = process.env.UPLOAD_DIR || "./uploads";
 
@@ -58,6 +59,7 @@ export async function handleVoiceGenerate(task: Task) {
       characterName: characters.name,
       characterDescription: characters.description,
       performanceStyle: characters.performanceStyle,
+      emotion: dialogues.emotion,
     })
     .from(dialogues)
     .innerJoin(shots, eq(dialogues.shotId, shots.id))
@@ -91,6 +93,10 @@ export async function handleVoiceGenerate(task: Task) {
       timbre: row.characterDescription?.slice(0, 40),
     };
     const voice = pickVoiceForCharacter(profile, row.characterId);
+    // The emotion tag the shot layer wrote drives speed and pitch.
+    const emotionParams = emotionToVoiceParams(row.emotion);
+    voice.speed = emotionParams.speed;
+    voice.pitch = emotionParams.pitch;
     const fileName = `${row.dialogueId}.mp3`;
     try {
       const result = await synthesizeSpeech({

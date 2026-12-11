@@ -221,6 +221,10 @@ export const dialogues = sqliteTable("dialogues", {
     .references(() => characters.id, { onDelete: "cascade" }),
   text: text("text").notNull(),
   audioUrl: text("audio_url"),
+  /** Emotional colour of the line (愤怒 / 克制 / 哽咽 …) — drives the TTS. */
+  emotion: text("emotion").default(""),
+  /** Performance direction (低声 / 语速偏快 / 尾音发颤 …) — goes to the video prompt. */
+  delivery: text("delivery").default(""),
   sequence: integer("sequence").notNull().default(0),
   startRatio: text("start_ratio").default("0"),
   endRatio: text("end_ratio").default("1"),

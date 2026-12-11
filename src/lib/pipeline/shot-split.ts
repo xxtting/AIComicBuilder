@@ -164,7 +164,7 @@ export async function handleShotSplit(task: Task) {
       .returning();
 
     // Create dialogues for this shot
-    const shotDialogues = (shotData.dialogues as Array<{ character: string; text: string }>) || [];
+  const shotDialogues = (shotData.dialogues as Array<{ character: string; text: string; emotion?: string; delivery?: string }>) || [];
     const dialogueRatios = layoutDialogueRatios(shotDialogues.map((d) => d.text ?? ""));
     for (let i = 0; i < shotDialogues.length; i++) {
       const dialogue = shotDialogues[i];
@@ -184,6 +184,8 @@ export async function handleShotSplit(task: Task) {
           shotId,
           characterId: matchedChar.id,
           text: dialogue.text,
+          emotion: typeof dialogue.emotion === "string" ? dialogue.emotion : "",
+          delivery: typeof dialogue.delivery === "string" ? dialogue.delivery : "",
           sequence: i,
           startRatio: dialogueRatios[i]?.startRatio ?? "0",
           endRatio: dialogueRatios[i]?.endRatio ?? "1",

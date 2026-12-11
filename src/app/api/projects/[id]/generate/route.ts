@@ -1147,8 +1147,8 @@ async function handleShotSplitStream(
           musicCue: shot.musicCue || "",
           episodeId: episodeId ?? null,
         });
-        for (let i = 0; i < (shot.dialogues || []).length; i++) {
-          const d = shot.dialogues[i];
+        for (let i = 0; i < (shot.dialogues ?? []).length; i++) {
+          const d = shot.dialogues![i];
           const agentRatios = layoutDialogueRatios((shot.dialogues || []).map((x) => x.text ?? ""));
           let mc = matchDialogueCharacter(d.character, agentCharacters);
           if (!mc && isNarratorSpeaker(d.character)) {
@@ -1160,6 +1160,8 @@ async function handleShotSplitStream(
               shotId,
               characterId: mc.id,
               text: d.text,
+              emotion: typeof d.emotion === "string" ? d.emotion : "",
+              delivery: typeof d.delivery === "string" ? d.delivery : "",
               sequence: i,
               startRatio: agentRatios[i]?.startRatio ?? "0",
               endRatio: agentRatios[i]?.endRatio ?? "1",
@@ -1277,7 +1279,7 @@ async function handleShotSplitStream(
     motionScript: string;
     videoScript?: string;
     duration: number;
-    dialogues: Array<{ character: string; text: string }>;
+    dialogues?: Array<{ character: string; text: string; emotion?: string; delivery?: string }>;
     cameraDirection?: string;
     transitionIn?: string;
     transitionOut?: string;
@@ -1406,7 +1408,7 @@ async function handleShotSplitStream(
     const shotDialogues = shot.dialogues || [];
     const dialogueRatios = layoutDialogueRatios(shotDialogues.map((d) => d.text ?? ""));
     for (let i = 0; i < shotDialogues.length; i++) {
-      const dialogue = shot.dialogues[i];
+      const dialogue = shot.dialogues![i];
       // Exact-name matching dropped most lines on the floor (the model
       // writes "沈砚（束发旧纸）", "卖粟汉子", ...), which left the
       // subtitles empty and the video prompts without any speech.
@@ -1420,6 +1422,8 @@ async function handleShotSplitStream(
           shotId,
           characterId: matchedChar.id,
           text: dialogue.text,
+          emotion: typeof dialogue.emotion === "string" ? dialogue.emotion : "",
+          delivery: typeof dialogue.delivery === "string" ? dialogue.delivery : "",
           sequence: i,
           startRatio: dialogueRatios[i]?.startRatio ?? "0",
           endRatio: dialogueRatios[i]?.endRatio ?? "1",

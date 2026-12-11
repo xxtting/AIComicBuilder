@@ -180,13 +180,16 @@ function formatDialogueLine(
     text: string;
     offscreen?: boolean;
     visualHint?: string;
+    delivery?: string;
   },
   dialect: DialogueDialect,
   lang: "zh" | "en",
 ): string {
   const L = getLabels(lang);
   const tag = d.offscreen ? dialect.offScreenLabel : dialect.onScreenLabel;
-  const tone = d.visualHint || (d.offscreen ? L.offscreenTone : L.defaultTone);
+  // The performance direction is the tone the model should act out; the
+  // visual hint is only a fallback.
+  const tone = d.delivery || d.visualHint || (d.offscreen ? L.offscreenTone : L.defaultTone);
   const body = dialect.useQuotes ? `"${d.text}"` : d.text;
   const head = `${d.characterName}${L.paren.open}${tone}, ${L.language}${L.paren.close}: `;
   return tag ? `${tag}${head}${body}` : `${head}${body}`;
@@ -227,7 +230,7 @@ export function buildReferenceVideoPrompt(params: {
   cameraDirection: string;
   duration?: number;
   characters?: CharacterRef[];
-  dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string }>;
+  dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string; delivery?: string }>;
   soundDesign?: string | null;
   slotContents?: Record<string, string>;
 }): string {
@@ -290,7 +293,7 @@ export function buildVideoPrompt(params: {
   sceneDescription?: string;       // kept for call-site compatibility, not used in output
   duration?: number;
   characters?: CharacterRef[];
-  dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string }>;
+  dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string; delivery?: string }>;
   soundDesign?: string | null;
   slotContents?: Record<string, string>;
 }): string {

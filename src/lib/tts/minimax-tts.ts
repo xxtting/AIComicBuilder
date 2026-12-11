@@ -154,3 +154,27 @@ function probeAudioDuration(file: string): Promise<number> {
     });
   });
 }
+
+/**
+ * Map an emotion tag to speech parameters.
+ *
+ * The shot layer writes the emotion of every line. MiniMax has no emotion
+ * parameter, so it is expressed through speed and pitch.
+ */
+export function emotionToVoiceParams(emotion: string | null | undefined): {
+  speed: number;
+  pitch: number;
+} {
+  const e = (emotion ?? "").trim();
+  if (!e) return { speed: 1, pitch: 1 };
+  if (/愤怒|恼怒|急切|急躁|rage|angry|furious/i.test(e)) return { speed: 1.15, pitch: 1.1 };
+  if (/哽咽|颤抖|哀求|哭|choke|sob/i.test(e)) return { speed: 0.85, pitch: 1.05 };
+  if (/悲伤|难过|绝望|沉重|哀伤|sad|grief/i.test(e)) return { speed: 0.88, pitch: 0.92 };
+  if (/低沉|压抑|阴冷|冰冷/i.test(e)) return { speed: 0.9, pitch: 0.85 };
+  if (/犹豫|迟疑|hesitat/i.test(e)) return { speed: 0.92, pitch: 0.98 };
+  if (/急促|慌张|惊慌|panic/i.test(e)) return { speed: 1.12, pitch: 1.05 };
+  if (/高兴|轻快|欣喜|笑|happy/i.test(e)) return { speed: 1.08, pitch: 1.08 };
+  if (/克制|平静|冷静|淡淡|冷漠|calm/i.test(e)) return { speed: 0.95, pitch: 0.95 };
+  if (/试探|挑衅|嘲讽|teasing/i.test(e)) return { speed: 0.98, pitch: 1.02 };
+  return { speed: 1, pitch: 1 };
+}
