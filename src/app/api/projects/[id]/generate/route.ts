@@ -1180,7 +1180,13 @@ async function handleShotSplitStream(
       .where(eq(episodeCharacters.episodeId, episodeId));
     shotCharacters = linkedIds.length > 0
       ? await db.select().from(characters).where(inArray(characters.id, linkedIds.map((r) => r.characterId)))
-      : [];
+      : // No episode links yet: fall back to the project's main cast so a
+        // fresh episode still knows its characters (and their dialogue can
+        // be matched instead of being dropped).
+        await db
+          .select()
+          .from(characters)
+          .where(and(eq(characters.projectId, projectId), isNull(characters.episodeId)));
   } else {
     shotCharacters = await db.select().from(characters).where(eq(characters.projectId, projectId));
   }
