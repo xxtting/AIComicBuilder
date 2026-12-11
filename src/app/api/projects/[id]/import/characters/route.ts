@@ -134,7 +134,13 @@ export async function POST(
 
   for (const { chars, rels } of chunkResults) {
     for (const c of chars) {
-      const key = c.name.toLowerCase().trim();
+      // A malformed entry (no name) must not break the whole import.
+      const rawName = typeof c.name === "string" ? c.name.trim() : "";
+      if (!rawName) {
+        console.warn("[ImportChars] skipped an entry without a name");
+        continue;
+      }
+      const key = rawName.toLowerCase();
       const existing = charMap.get(key);
       if (existing) {
         existing.frequency += c.frequency;

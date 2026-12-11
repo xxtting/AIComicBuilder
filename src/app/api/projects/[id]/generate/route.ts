@@ -774,14 +774,22 @@ async function handleCharacterExtract(
   const linkedCharIds: string[] = [];
 
   for (const char of extracted) {
-    const key = char.name.toLowerCase().trim();
+    // The model sometimes returns a partial entry (no name / no
+    // description). Skip it instead of crashing the whole extraction.
+    const rawName = typeof char.name === "string" ? char.name.trim() : "";
+    if (!rawName) {
+      console.warn("[CharacterExtract] skipped an entry without a name");
+      continue;
+    }
+    const key = rawName.toLowerCase();
+    const description = typeof char.description === "string" ? char.description : "";
     const existing = existingByName.get(key);
 
     if (existing) {
       // Reuse existing character — always update description from new extraction
       await db.update(characters)
         .set({
-          description: char.description,
+          description,
           visualHint: char.visualHint ?? existing.visualHint ?? "",
           scope: (char.scope === "guest" ? "guest" : "main") as "main" | "guest",
           performanceStyle: mergeVoiceIntoPerformanceStyle(
@@ -790,7 +798,7 @@ async function handleCharacterExtract(
           ),
         })
         .where(eq(characters.id, existing.id));
-      console.log(`[CharacterExtract] Updated existing character "${char.name}" (${existing.id}), desc length: ${char.description.length}`);
+      console.log(`[CharacterExtract] Updated existing character "${rawName}" (${existing.id}), desc length: ${description.length}`);
       linkedCharIds.push(existing.id);
       reusedCount++;
     } else {
@@ -800,8 +808,8 @@ async function handleCharacterExtract(
       await db.insert(characters).values({
         id: charId,
         projectId,
-        name: char.name,
-        description: char.description,
+        name: rawName,
+        description,
         visualHint: char.visualHint ?? "",
         heightCm: char.heightCm || 0,
         bodyType: char.bodyType || "average",
@@ -812,7 +820,7 @@ async function handleCharacterExtract(
         scope,
         episodeId: null,
       });
-      existingByName.set(key, { id: charId, name: char.name } as typeof existingChars[0]);
+      existingByName.set(key, { id: charId, name: rawName } as typeof existingChars[0]);
       linkedCharIds.push(charId);
       createdCount++;
     }
