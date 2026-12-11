@@ -1,6 +1,8 @@
 import ffmpeg from "fluent-ffmpeg";
 import fs from "node:fs";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { buildAssDocument } from "@/lib/video/subtitle-layout";
 import { id as genId } from "@/lib/id";
 
 const uploadDir = process.env.UPLOAD_DIR || "./uploads";
@@ -64,6 +66,85 @@ export async function generateTitleCard(
   });
 
   return cardPath;
+}
+
+interface SubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * Turn the per-shot dialogue entries into absolute time cues.
+ *
+ * Explicit start/end ratios win; otherwise the shot duration is split
+ * evenly between its lines.
+ */
+function computeSubtitleCues(
+  subtitles: SubtitleEntry[],
+  shotDurations: number[],
+): SubtitleCue[] {
+  const shotStartTimes: number[] = [];
+  let cumulative = 0;
+  for (const duration of shotDurations) {
+    shotStartTimes.push(cumulative);
+    cumulative += duration;
+  }
+
+  const cues: SubtitleCue[] = [];
+  for (const sub of subtitles) {
+    const shotIdx = sub.shotSequence - 1;
+    if (shotIdx < 0 || shotIdx >= shotDurations.length) continue;
+
+    const shotStart = shotStartTimes[shotIdx];
+    const shotDur = shotDurations[shotIdx];
+
+    let startTime: number;
+    let endTime: number;
+
+    if (sub.startRatio !== undefined && sub.endRatio !== undefined) {
+      startTime = shotStart + shotDur * sub.startRatio;
+      endTime = shotStart + shotDur * sub.endRatio;
+    } else {
+      const segmentDur = shotDur / Math.max(1, sub.dialogueCount);
+      startTime = shotStart + segmentDur * sub.dialogueSequence;
+      endTime = startTime + segmentDur;
+    }
+
+    cues.push({ start: startTime, end: endTime, text: sub.text });
+  }
+  return cues;
+}
+
+/** Probe the real pixel size of a video (libass needs it for PlayRes). */
+async function probeVideoSize(filePath: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    execFile(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=s=x:p=0",
+        filePath,
+      ],
+      (err, stdout) => {
+        if (err) {
+          resolve({ width: 1920, height: 1080 });
+          return;
+        }
+        const [w, h] = stdout.trim().split("x").map((n) => parseInt(n, 10));
+        resolve({
+          width: Number.isFinite(w) && w > 0 ? w : 1920,
+          height: Number.isFinite(h) && h > 0 ? h : 1080,
+        });
+      },
+    );
+  });
 }
 
 function generateSrtFile(
@@ -277,7 +358,19 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
   let srtPath: string | undefined;
   if (subtitles.length > 0) {
     srtPath = generateSrtFile(subtitles, allDurations, outputPath);
-    const escapedSrtPath = escapeSubtitlePath(path.resolve(srtPath));
+    // External SRT next to the movie, plus an ASS for the burn-in: libass
+    // scales fonts against a 384x288 default PlayRes, so the ASS carries the
+    // real video resolution and does its own line breaking.
+    srtPath = generateSrtFile(subtitles, allDurations, outputPath);
+    const cues = computeSubtitleCues(subtitles, allDurations);
+    const { width, height } = await probeVideoSize(concatOutputPath);
+    const assPath = outputPath.replace(/\.mp4$/, ".ass");
+    fs.writeFileSync(
+      assPath,
+      buildAssDocument({ cues, width, height }),
+      "utf8",
+    );
+    const escapedAssPath = escapeSubtitlePath(path.resolve(assPath));
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -285,7 +378,7 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
           .input(concatOutputPath)
           .outputOptions([
             "-y",
-            "-vf", `subtitles='${escapedSrtPath}'`,
+            "-vf", `subtitles='${escapedAssPath}'`,
             "-c:v", "libx264",
             "-preset", "fast",
             "-crf", "23",
@@ -294,7 +387,6 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
           .output(outputPath)
           .on("end", () => {
             fs.unlinkSync(concatOutputPath);
-            // Keep SRT file for external subtitle export
             resolve();
           })
           .on("error", (err) => {
@@ -303,9 +395,17 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
           .run();
       });
     } catch (err) {
-      // Fallback: skip subtitle burn, use concat output directly
-      console.warn(`[FFmpeg] Subtitle burn failed, using concat output: ${err}`);
-      fs.renameSync(concatOutputPath, outputPath);
+      // Do not silently drop the subtitles: a missing CJK font or a bad
+      // PlayRes used to produce a movie with no subtitles and no error.
+      try {
+        fs.unlinkSync(concatOutputPath);
+      } catch {
+        // best effort cleanup
+      }
+      throw new Error(
+        `FFmpeg subtitle burn-in failed: ${err instanceof Error ? err.message : String(err)}. ` +
+          `Check that a CJK font is installed (fc-list :lang=zh) and that ${path.basename(assPath)} is readable.`,
+      );
     }
   } else {
     // No subtitles, just rename
