@@ -780,6 +780,10 @@ export default function EpisodeStoryboardPage() {
       if (generationMode === "reference") await handleBatchGenerateReferenceVideos(false);
       else await handleBatchGenerateVideos(false);
     }
+    // Voice after the videos, before the assembly: the assembler mixes the
+    // clips onto the timeline, so they must exist first.
+    const needsVoice = voiceTotal > 0 && voiceDoneCount < voiceTotal;
+    if (needsVoice) await handleGenerateVoice();
   }
 
   return (
