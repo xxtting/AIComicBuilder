@@ -166,15 +166,17 @@ export function emotionToVoiceParams(emotion: string | null | undefined): {
   pitch: number;
 } {
   const e = (emotion ?? "").trim();
-  if (!e) return { speed: 1, pitch: 1 };
-  if (/愤怒|恼怒|急切|急躁|rage|angry|furious/i.test(e)) return { speed: 1.15, pitch: 1.1 };
-  if (/哽咽|颤抖|哀求|哭|choke|sob/i.test(e)) return { speed: 0.85, pitch: 1.05 };
-  if (/悲伤|难过|绝望|沉重|哀伤|sad|grief/i.test(e)) return { speed: 0.88, pitch: 0.92 };
-  if (/低沉|压抑|阴冷|冰冷/i.test(e)) return { speed: 0.9, pitch: 0.85 };
-  if (/犹豫|迟疑|hesitat/i.test(e)) return { speed: 0.92, pitch: 0.98 };
-  if (/急促|慌张|惊慌|panic/i.test(e)) return { speed: 1.12, pitch: 1.05 };
-  if (/高兴|轻快|欣喜|笑|happy/i.test(e)) return { speed: 1.08, pitch: 1.08 };
-  if (/克制|平静|冷静|淡淡|冷漠|calm/i.test(e)) return { speed: 0.95, pitch: 0.95 };
-  if (/试探|挑衅|嘲讽|teasing/i.test(e)) return { speed: 0.98, pitch: 1.02 };
-  return { speed: 1, pitch: 1 };
+  if (!e) return { speed: 1, pitch: 0 };
+  // The endpoint takes integers: speed 0 = slow / 1 = normal / 2 = fast,
+  // pitch is an offset in steps (-2 … +2).
+  if (/愤怒|恼怒|急切|急躁|rage|angry|furious/i.test(e)) return { speed: 2, pitch: 1 };
+  if (/哽咽|颤抖|哀求|哭|choke|sob/i.test(e)) return { speed: 0, pitch: 1 };
+  if (/悲伤|难过|绝望|哀伤|sad|grief/i.test(e)) return { speed: 0, pitch: -1 };
+  if (/低沉|压抑|阴冷|冰冷/i.test(e)) return { speed: 0, pitch: -2 };
+  if (/犹豫|迟疑|hesitat/i.test(e)) return { speed: 0, pitch: 0 };
+  if (/急促|慌张|惊慌|panic/i.test(e)) return { speed: 2, pitch: 1 };
+  if (/高兴|轻快|欣喜|笑|happy/i.test(e)) return { speed: 2, pitch: 2 };
+  if (/克制|平静|冷静|淡淡|冷漠|calm/i.test(e)) return { speed: 1, pitch: 0 };
+  if (/试探|挑衅|嘲讽|teasing/i.test(e)) return { speed: 1, pitch: 1 };
+  return { speed: 1, pitch: 0 };
 }
