@@ -329,3 +329,39 @@ TextEncodeQwenImageEdit / TextEncodeQwenImageEditPlus  ← 同样已安装
 | 去引号方言 | 新增 `quoteStyle` slot（zh 平台用无引号，Seedance 系用中文引号） |
 | 对白时长校验 | 分镜层校验「字数 ÷ 语速 ≤ 镜头时长」 |
 
+
+### 附录 A：参考图工作流实现笔记（本次实测踩到的坑）
+
+1. `TextEncodeQwenImage21` 的 `images` 是 `COMFY_AUTOGROW_V3`，UI 上展开成 `image_1…image_16`；
+   API 格式里写作 `"images": [["4",0],["5",0]]`（节点 id + 输出序号），**必须同时把 `vae` 接上**，
+   否则参考图不会以 VAE latent 形式拼进序列。
+2. **`SaveImageAdvanced` 在新版 ComfyUI 里 `format` 是必填的动态 combo**
+   （`COMFY_DYNAMICCOMBO_V3`，内含 `bit_depth` / `input_color_space`）；
+   老模板里的 `image_output_type` / `color_space` 写法已经不认了，会在运行时报
+   `SaveImageAdvanced.execute() missing 1 required positional argument: 'format'`。
+   → **API 模板直接用 `SaveImage`（filename_prefix + images）最省事**。
+3. 参考图数量不够时（调用方没给图），工作流里会出现没被替换的 `{{reference_1}}` → 
+   ComfyUI 会把它当文件名，导致整单失败。
+   → provider 侧新增 `pruneUnresolvedNodes()`：把带未解析占位符的节点删掉并解除连线（已提交）。
+4. 没有参考图时，`images: []`（空列表）ComfyUI 是接受的（min=0），不需要换回纯 T2I 模板。
+
+
+### 附录 B：P0-1 参考图接进图 —— 已真机验证通过（2026-12-11 14:42）
+
+**A/B 实测**（同一提示词、同一 seed=123456、同一 25 步 Q4 模型、同一茅屋场景）：
+
+| 图 | 参考图 | 结果 |
+|---|---|---|
+| 左 | 无 | 路人面孔，无特征 |
+| 中 | **沈砚四视图** | 脸型/发型/气质对上沈砚（发髻、五官、瘦削感） |
+| 右 | **赵跛四视图** | 换成另一张脸，明显不是沈砚 |
+
+**结论**：参考图一旦真正接入 `TextEncodeQwenImage21.images`，对最终像素**立即生效**；
+换参考图 → 画面里的人跟着换。**不需要新模型、不需要自定义节点、不需要额外显存**。
+
+本次落地改动（已提交 `a265ecd`）：
+
+- `templates/comfyui/qwen-image-2.1-turbo-ref.json`：LoadImage → `images.image_1..N` + `vae`
+- `src/lib/ai/providers/comfyui.ts`：`pruneUnresolvedNodes()`（参考图不足时自动摘掉空节点）
+- `src/lib/ai/prompts/ref-video-prompt-generate.ts`：修掉「必须用 @图片N / 不能写成 @图片N」两条字节相同的矛盾指令
+

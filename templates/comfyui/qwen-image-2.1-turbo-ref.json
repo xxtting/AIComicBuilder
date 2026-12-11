@@ -98,12 +98,9 @@
     }
   },
   "9": {
-    "class_type": "SaveImageAdvanced",
+    "class_type": "SaveImage",
     "inputs": {
       "filename_prefix": "{{filename_prefix}}",
-      "image_output_type": "png",
-      "bit_depth": "8-bit",
-      "color_space": "sRGB",
       "images": [
         "8",
         0
