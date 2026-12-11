@@ -725,7 +725,9 @@ async function handleCharacterExtract(
       .from(episodeCharacters)
       .where(eq(episodeCharacters.episodeId, episodeId));
     oldEpisodeCharIds = oldLinks.map((l) => l.characterId);
-    await db.delete(episodeCharacters).where(eq(episodeCharacters.episodeId, episodeId));
+    // The links are cleared just before the new ones are written (below),
+    // not here: a failure during the model call must not leave the episode
+    // without any characters.
   }
 
   let aiText: string;
@@ -828,6 +830,7 @@ async function handleCharacterExtract(
 
   // Create episode_characters links
   if (episodeId) {
+    await db.delete(episodeCharacters).where(eq(episodeCharacters.episodeId, episodeId));
     for (const charId of linkedCharIds) {
       await db.insert(episodeCharacters).values({
         id: genId(),
