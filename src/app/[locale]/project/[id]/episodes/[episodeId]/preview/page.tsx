@@ -20,6 +20,7 @@ import {
   Play,
   Monitor,
   Download,
+  Volume2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api-fetch";
@@ -39,6 +40,7 @@ export default function EpisodePreviewPage() {
   }, [versionId, params?.id, fetchProject]);
 
   const [assembling, setAssembling] = useState(false);
+  const [generatingVoice, setGeneratingVoice] = useState(false);
   const [selectedShot, setSelectedShot] = useState(0);
   const [videoValid, setVideoValid] = useState<boolean | null>(null);
   const checkedUrl = useRef<string | null>(null);
@@ -81,6 +83,9 @@ export default function EpisodePreviewPage() {
   const completedVideos = shotsWithVideo.length;
   const currentShot = shotsWithVideo[selectedShot];
   const hasValidVideo = finalVideoUrl && videoValid === true;
+  // Voice coverage across the episode
+  const allDialogues = project.shots.flatMap((s) => s.dialogues ?? []);
+  const voicedCount = allDialogues.filter((d) => d.audioUrl).length;
 
   async function handleAssemble() {
     if (!project) return;
@@ -114,6 +119,39 @@ export default function EpisodePreviewPage() {
     setSelectedShot(0);
   }
 
+  // Voice: one TTS clip per dialogue line, laid onto the timeline at
+  // assembly time. Needs to run before the video is assembled.
+  async function handleGenerateVoice() {
+    if (!project) return;
+    setGeneratingVoice(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "voice_generate",
+          episodeId: useProjectStore.getState().currentEpisodeId,
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(
+          t("project.voiceDone", {
+            generated: data?.generated ?? 0,
+            skipped: data?.skipped ?? 0,
+          }),
+        );
+      }
+    } catch (err) {
+      console.error("Voice generate error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setGeneratingVoice(false);
+    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+  }
+
   return (
     <div className="animate-page-in space-y-6">
       {/* Header */}
@@ -135,6 +173,25 @@ export default function EpisodePreviewPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            onClick={handleGenerateVoice}
+            disabled={generatingVoice || allDialogues.length === 0}
+            size="sm"
+            variant="outline"
+            title={t("project.generateVoiceHint")}
+          >
+            {generatingVoice ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
+            {t("project.generateVoice")}
+            {allDialogues.length > 0 && (
+              <span className="ml-1 text-[11px] opacity-70">
+                {voicedCount}/{allDialogues.length}
+              </span>
+            )}
+          </Button>
           {hasValidVideo && (
             <Button onClick={handleDownload} size="sm" variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-100">
               <Download className="h-3.5 w-3.5" />

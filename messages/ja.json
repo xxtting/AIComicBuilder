@@ -96,7 +96,10 @@
     "kanbanBatchGenerate": "一括生成 ({count})",
     "continueFromPrev": "前話から続ける",
     "continueFromPrevTooltip": "前話の最後のフレームを最初のフレームとして使用",
-    "prevEpisodeNoFrames": "前話のフレームが未生成です"
+    "prevEpisodeNoFrames": "前話のフレームが未生成です",
+    "generateVoice": "音声を生成",
+    "generateVoiceHint": "すべてのセリフに音声を合成し、結合時にタイムラインへ配置されます",
+    "voiceDone": "音声完了：新規 {generated} 句、既存 {skipped} 句"
   },
   "character": {
     "name": "キャラクター名",

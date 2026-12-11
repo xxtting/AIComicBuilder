@@ -96,7 +96,10 @@
     "kanbanBatchGenerate": "Generate ({count})",
     "continueFromPrev": "Continue from previous",
     "continueFromPrevTooltip": "Use last frame of previous episode as first frame",
-    "prevEpisodeNoFrames": "Previous episode has no generated frames"
+    "prevEpisodeNoFrames": "Previous episode has no generated frames",
+    "generateVoice": "Generate voice",
+    "generateVoiceHint": "Synthesize a voice clip for every dialogue line; the assembler lays them onto the timeline",
+    "voiceDone": "Voice ready: {generated} new, {skipped} already had audio"
   },
   "character": {
     "name": "Character Name",

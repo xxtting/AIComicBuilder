@@ -96,7 +96,10 @@
     "kanbanBatchGenerate": "일괄 생성 ({count})",
     "continueFromPrev": "이전 회차 이어서",
     "continueFromPrevTooltip": "이전 회차의 마지막 프레임을 첫 프레임으로 사용",
-    "prevEpisodeNoFrames": "이전 회차에 생성된 프레임이 없습니다"
+    "prevEpisodeNoFrames": "이전 회차에 생성된 프레임이 없습니다",
+    "generateVoice": "음성 생성",
+    "generateVoiceHint": "모든 대사에 음성을 합성하고, 합칠 때 타임라인에 배치됩니다",
+    "voiceDone": "음성 완료: 신규 {generated}개, 기존 {skipped}개"
   },
   "character": {
     "name": "캐릭터 이름",

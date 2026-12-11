@@ -34,6 +34,7 @@ import {
   List,
   ChevronDown,
   GitCompare,
+  Volume2,
 } from "lucide-react";
 import { InlineModelPicker } from "@/components/editor/model-selector";
 import { VideoRatioPicker } from "@/components/editor/video-ratio-picker";
@@ -57,6 +58,7 @@ export default function EpisodeStoryboardPage() {
   const [generating, setGenerating] = useState(false);
   const [generatingFrames, setGeneratingFrames] = useState(false);
   const [generatingVideos, setGeneratingVideos] = useState(false);
+  const [generatingVoice, setGeneratingVoice] = useState(false);
   const [generatingSceneFrames, setGeneratingSceneFrames] = useState(false);
   const [generatingRefImages, setGeneratingRefImages] = useState(false);
   const [generatingVideoPrompts, setGeneratingVideoPrompts] = useState(false);
@@ -139,6 +141,10 @@ export default function EpisodeStoryboardPage() {
   if (!project) return null;
 
   const totalShots = project.shots.length;
+  // Voice coverage for the episode
+  const voiceDialogues = project.shots.flatMap((s) => s.dialogues ?? []);
+  const voiceTotal = voiceDialogues.length;
+  const voiceDoneCount = voiceDialogues.filter((d) => d.audioUrl).length;
   const shotsWithFrames = project.shots.filter((s) => hasKeyframePair(s)).length;
   const generationMode = (project.generationMode || "keyframe") as "keyframe" | "reference";
   const shotsWithVideo = project.shots.filter((s) =>
@@ -300,6 +306,37 @@ export default function EpisodeStoryboardPage() {
     setBatchProgress(null);
   }
 
+
+  async function handleGenerateVoice() {
+    if (!project) return;
+    setGeneratingVoice(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "voice_generate",
+          episodeId: useProjectStore.getState().currentEpisodeId,
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(
+          t("project.voiceDone", {
+            generated: data?.generated ?? 0,
+            skipped: data?.skipped ?? 0,
+          }),
+        );
+      }
+    } catch (err) {
+      console.error("Voice generate error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setGeneratingVoice(false);
+    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+  }
   async function handleBatchGenerateVideos(overwrite = false) {
     if (!project) return;
     if (!videoGuard()) return;
@@ -819,6 +856,27 @@ export default function EpisodeStoryboardPage() {
             >
               <GitCompare className="h-3.5 w-3.5" />
               {compareMode ? t("project.exitCompare") || "Exit Compare" : t("project.compareVersions") || "Compare Versions"}
+            </Button>
+          )}
+          {totalShots > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={generatingVoice}
+              onClick={handleGenerateVoice}
+              title={t("project.generateVoiceHint")}
+            >
+              {generatingVoice ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+              {t("project.generateVoice")}
+              {voiceTotal > 0 && (
+                <span className="ml-1 text-[11px] opacity-70">
+                  {voiceDoneCount}/{voiceTotal}
+                </span>
+              )}
             </Button>
           )}
           {totalShots > 0 && (

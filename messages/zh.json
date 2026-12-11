@@ -97,7 +97,10 @@
     "kanbanBatchGenerate": "批量生成 ({count})",
     "continueFromPrev": "续上集",
     "continueFromPrevTooltip": "使用上一集最后一帧作为本集首帧",
-    "prevEpisodeNoFrames": "上一集尚未生成帧，无法续接"
+    "prevEpisodeNoFrames": "上一集尚未生成帧，无法续接",
+    "generateVoice": "生成配音",
+    "generateVoiceHint": "为每句对白生成配音，合成视频时会自动铺到对应时间点",
+    "voiceDone": "配音完成：新增 {generated} 句，已有 {skipped} 句"
   },
   "character": {
     "name": "角色名",

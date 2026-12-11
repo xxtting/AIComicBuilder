@@ -18,6 +18,8 @@ interface Dialogue {
   characterId: string;
   characterName: string;
   sequence: number;
+  /** Set once the line has a generated voice clip. */
+  audioUrl?: string | null;
 }
 
 /**

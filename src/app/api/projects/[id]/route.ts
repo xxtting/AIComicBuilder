@@ -79,6 +79,7 @@ export async function GET(
           characterId: dialogues.characterId,
           characterName: characters.name,
           sequence: dialogues.sequence,
+          audioUrl: dialogues.audioUrl,
         })
         .from(dialogues)
         .innerJoin(characters, eq(dialogues.characterId, characters.id))
