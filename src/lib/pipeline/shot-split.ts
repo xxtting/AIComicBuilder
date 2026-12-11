@@ -6,9 +6,16 @@ import { buildShotSplitPrompt } from "@/lib/ai/prompts/shot-split";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 import { eq, and, or, isNull } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
+import {
+  matchDialogueCharacter,
+  layoutDialogueRatios,
+} from "@/lib/dialogue-matching";
 import type { Task } from "@/lib/task-queue";
 
 export async function handleShotSplit(task: Task) {
+  // Speakers that matched no character in the cast. Surfaced in the result so
+  // a lost line is visible instead of silently disappearing.
+  const unmatchedDialogueSpeakers = new Set<string>();
   const payload = task.payload as {
     projectId: string;
     screenplay: string;
@@ -130,11 +137,13 @@ export async function handleShotSplit(task: Task) {
 
     // Create dialogues for this shot
     const shotDialogues = (shotData.dialogues as Array<{ character: string; text: string }>) || [];
+    const dialogueRatios = layoutDialogueRatios(shotDialogues.map((d) => d.text ?? ""));
     for (let i = 0; i < shotDialogues.length; i++) {
       const dialogue = shotDialogues[i];
-      const matchedChar = projectCharacters.find(
-        (c) => c.name === dialogue.character
-      );
+      // Exact-name matching dropped most lines on the floor (the model
+      // writes "沈砚（束发旧纸）", "卖粟汉子", ...), which left the
+      // subtitles empty and the video prompts without any speech.
+      const matchedChar = matchDialogueCharacter(dialogue.character, projectCharacters);
       if (matchedChar) {
         await db.insert(dialogues).values({
           id: genId(),
@@ -142,7 +151,11 @@ export async function handleShotSplit(task: Task) {
           characterId: matchedChar.id,
           text: dialogue.text,
           sequence: i,
+          startRatio: dialogueRatios[i]?.startRatio ?? "0",
+          endRatio: dialogueRatios[i]?.endRatio ?? "1",
         });
+      } else {
+        unmatchedDialogueSpeakers.add(dialogue.character);
       }
     }
 
@@ -180,6 +193,14 @@ export async function handleShotSplit(task: Task) {
     }
   }
 
-  return { shots: created };
+  if (unmatchedDialogueSpeakers.size > 0) {
+    console.warn(
+      `[ShotSplit] ${unmatchedDialogueSpeakers.size} dialogue speaker(s) matched no character and were dropped: ${[...unmatchedDialogueSpeakers].join(", ")}`,
+    );
+  }
+  return {
+    shots: created,
+    unmatchedDialogueSpeakers: [...unmatchedDialogueSpeakers],
+  };
 }
 import { parseJSONLoose } from "@/lib/ai/json-extract";

@@ -1,6 +1,6 @@
 import path from "path";
 import { db } from "@/lib/db";
-import { shots, characters, storyboardVersions } from "@/lib/db/schema";
+import { shots, characters, dialogues, storyboardVersions } from "@/lib/db/schema";
 import { resolveVideoProvider, resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { checkVideoQuality } from "./video-quality-check";
@@ -10,6 +10,7 @@ import { getModelMaxDuration } from "@/lib/ai/model-limits";
 import { eq } from "drizzle-orm";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion } from "@/lib/shot-asset-utils";
+import { isNarratorSpeaker } from "@/lib/dialogue-matching";
 import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
 async function getVersionedUploadDirFromPipeline(versionId: string | null | undefined): Promise<string> {
@@ -66,6 +67,20 @@ export async function handleVideoGenerate(task: Task) {
     .where(eq(shots.id, payload.shotId));
 
   const videoScript = shot.videoScript || shot.motionScript || shot.prompt || "";
+  // The shot's dialogue. Without this the video prompt carries no speech at
+  // all, so the model invents audio instead of saying the written lines.
+  const shotDialogues = await db
+    .select({
+      text: dialogues.text,
+      characterName: characters.name,
+      characterId: dialogues.characterId,
+      sequence: dialogues.sequence,
+    })
+    .from(dialogues)
+    .innerJoin(characters, eq(dialogues.characterId, characters.id))
+    .where(eq(dialogues.shotId, payload.shotId))
+    .orderBy(dialogues.sequence);
+
   const prompt = buildVideoPrompt({
     videoScript,
     cameraDirection: shot.cameraDirection || "static",
@@ -74,6 +89,11 @@ export async function handleVideoGenerate(task: Task) {
     duration: effectiveDuration,
     characters: projectCharacters,
     slotContents: videoSlots,
+    dialogues: shotDialogues.map((d) => ({
+      characterName: d.characterName,
+      text: d.text,
+      offscreen: isNarratorSpeaker(d.characterName),
+    })),
   });
 
   const result = await videoProvider.generateVideo({
