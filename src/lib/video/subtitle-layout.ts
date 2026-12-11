@@ -138,3 +138,32 @@ export function buildAssDocument(params: {
 
   return [...header, ...events.filter((e): e is string => e !== null)].join("\n") + "\n";
 }
+
+/**
+ * Remove performance directions from a line so the subtitle shows only what
+ * is actually said.
+ *
+ * The parentheticals ("（低声）", "（画外）", "（握紧铜钱）") are stage
+ * directions: they belong in the video prompt where the actor performs them,
+ * not on screen where the viewer reads the line.
+ */
+export function stripStageDirections(text: string): string {
+  return text
+    .replace(/[（(][^）)]*[）)]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+/**
+ * Build the text shown on screen for one dialogue line.
+ *
+ * Only the spoken words. Performance directions belong in the video, and a
+ * narration line has no visible speaker to name.
+ */
+export function formatSubtitleLine(characterName: string, text: string): string {
+  const spoken = stripStageDirections(text);
+  const name = stripStageDirections(characterName);
+  const isNarration = /旁白|画外|解说|字幕|narrator|voiceover/iu.test(name);
+  const speaker = isNarration ? "" : `${name}：`;
+  return `${speaker}${spoken}`;
+}

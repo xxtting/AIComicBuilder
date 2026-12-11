@@ -14,6 +14,8 @@ export interface ImageOptions {
   referenceImages?: string[];
   /** Labels for reference images, e.g. character names. Must match referenceImages order. */
   referenceLabels?: string[];
+  /** Fixed sampler seed. Makes a render reproducible across retries. */
+  seed?: number;
 }
 
 export interface AIProvider {

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { shots, projects, episodes, dialogues, characters } from "@/lib/db/schema";
 import { eq, asc } from "drizzle-orm";
 import { assembleVideo } from "@/lib/video/ffmpeg";
+import { formatSubtitleLine } from "@/lib/video/subtitle-layout";
 import { loadShotLegacyViewsBatch } from "@/lib/shot-asset-utils";
 import type { Task } from "@/lib/task-queue";
 
@@ -72,8 +73,11 @@ export async function handleVideoAssemble(task: Task) {
     shotDialogues.forEach((d, idx) => {
       const sr = d.startRatio ? parseFloat(String(d.startRatio)) : undefined;
       const er = d.endRatio ? parseFloat(String(d.endRatio)) : undefined;
+      // The subtitle shows only the spoken line. Performance directions
+      // ("（低声）", "（握紧铜钱）") stay in the video prompt, where they are
+      // acted out, and must not be read by the viewer.
       subtitles.push({
-        text: `${d.characterName}: ${d.text}`,
+        text: formatSubtitleLine(d.characterName, d.text),
         shotSequence: d.shotSequence,
         dialogueSequence: idx,
         dialogueCount: count,

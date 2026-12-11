@@ -367,7 +367,9 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     const vars: Record<string, string | number | undefined> = {
       prompt,
       negative_prompt: "",
-      seed: Math.floor(Math.random() * 2 ** 31),
+      // A caller-provided seed keeps a render reproducible across retries;
+      // without one every attempt samples fresh noise.
+      seed: options?.seed ?? Math.floor(Math.random() * 2 ** 31),
       width: dims.width,
       height: dims.height,
       // Some models (e.g. Qwen-Image) take a single "resolution" instead of
@@ -680,4 +682,19 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     fs.writeFileSync(filepath, buffer);
     return filepath;
   }
+}
+
+/**
+ * Deterministic 31-bit seed from a string (FNV-1a).
+ *
+ * Used so the same shot with the same reference set renders the same frame
+ * on every retry instead of resampling.
+ */
+export function stableSeed(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash % 2147483647;
 }

@@ -2,6 +2,8 @@ import path from "path";
 import { db } from "@/lib/db";
 import { shots, characters, projects, episodes, characterCostumes, storyboardVersions } from "@/lib/db/schema";
 import { resolveImageProvider } from "@/lib/ai/provider-factory";
+import { stableSeed } from "@/lib/ai/providers/comfyui";
+import { prepareCharacterReference } from "@/lib/character-reference";
 import { ratioToImageOpts } from "@/lib/ai/image-options";
 import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
@@ -31,6 +33,23 @@ import { resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { eq, and, lt, desc } from "drizzle-orm";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset-utils";
+
+/**
+ * Reference image index map.
+ *
+ * The reference images are attached in order, so <image1> is the first
+ * character, <image2> the second and so on. Without this map the model has
+ * no way to know which face belongs to which name.
+ */
+function buildReferenceMap(chars: Array<{ id: string; name: string }>): string {
+  const lines = chars.map((c, i) => `<image${i + 1}> = ${c.name}`);
+  return [
+    "",
+    "=== 参考图对应关系 ===",
+    ...lines,
+    `（画面中出现的${chars.map((c) => c.name).join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
+  ].join("\n");
+}
 
 export async function handleFrameGenerate(task: Task) {
   const payload = task.payload as {
@@ -134,7 +153,16 @@ export async function handleFrameGenerate(task: Task) {
   // Build composition suffix
   let compositionSuffix = "";
   if (shot.compositionGuide) {
-    compositionSuffix += `, ${shot.compositionGuide.replace(/_/g, " ")} composition`;
+    // compositionGuide may carry the framing the shot layer decided
+    // ("rule_of_thirds | 景别:中景 | 角度:过肩 | 层次:…"). Only the
+    // technique belongs in an English image prompt.
+    const technique = shot.compositionGuide
+      .split("|")[0]
+      .trim()
+      .replace(/_/g, " ");
+    if (technique) {
+      compositionSuffix += `, ${technique} composition`;
+    }
   }
   if (shot.focalPoint) {
     compositionSuffix += `, focus on ${shot.focalPoint}`;
@@ -199,9 +227,19 @@ export async function handleFrameGenerate(task: Task) {
   //
   // Set COMFYUI_MAX_REFS=0 to disable the cap.
   const maxRefs = resolveMaxRefs();
-  const charRefImages = relevantChars
-    .slice(0, maxRefs)
-    .map((c) => c.referenceImage as string);
+  const usedRefs = relevantChars.slice(0, maxRefs);
+
+  // A four-view sheet reads as "four people" to the image model, which
+  // fights with shots that also contain several people. Feed the front view
+  // of each character instead.
+  const preparedRefs = await Promise.all(
+    usedRefs.map((c) => prepareCharacterReference(c.referenceImage as string)),
+  );
+  const charRefImages = preparedRefs;
+
+  // Deterministic seed per shot + reference set: a re-run of the same shot
+  // reproduces the same frame instead of resampling.
+  const frameSeed = stableSeed(`${payload.shotId}:${usedRefs.map((c) => c.id).join(",")}`);
 
   console.log(`[FrameGenerate] Shot ${shot.sequence}: using ${relevantChars.length} chars: ${relevantChars.map(c => c.name).join(", ") || "fallback"}`);
 
@@ -223,11 +261,15 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
+  if (usedRefs.length > 0) {
+    firstFramePrompt += buildReferenceMap(usedRefs);
+  }
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
     ...imageOpts,
     quality: "hd",
     referenceImages: charRefImages,
     referenceLabels: relevantChars.map((c) => c.name),
+    seed: frameSeed,
   });
 
   // Generate last frame
@@ -239,12 +281,16 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
+  if (usedRefs.length > 0) {
+    lastFramePrompt += buildReferenceMap(usedRefs);
+  }
   const lastFramePath = await ai.generateImage(lastFramePrompt, {
     ...imageOpts,
     quality: "hd",
     // Keep the total number of references the same for both frames.
     referenceImages: [firstFramePath, ...charRefImages.slice(0, Math.max(0, maxRefs - 1))],
     referenceLabels: ["首帧/First Frame", ...relevantChars.map((c) => c.name)],
+    seed: frameSeed + 1,
   });
 
   // Patch asset rows with the resulting file URLs (or insert if they didn't

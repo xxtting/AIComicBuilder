@@ -94,6 +94,8 @@ export async function handleVideoGenerate(task: Task) {
       text: d.text,
       offscreen: isNarratorSpeaker(d.characterName),
     })),
+    // Ambient bed + sound effects travel with the shot ("环境声：…；音效：…").
+    soundDesign: shot.soundDesign,
   });
 
   const result = await videoProvider.generateVideo({
