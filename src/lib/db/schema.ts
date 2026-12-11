@@ -369,6 +369,7 @@ export const tasks = sqliteTable("tasks", {
       "shot_split",
       "frame_generate",
       "video_generate",
+      "voice_generate",
       "video_assemble",
     ],
   }).notNull(),

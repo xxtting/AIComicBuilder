@@ -23,6 +23,8 @@ interface SubtitleEntry {
 interface AssembleParams {
   videoPaths: string[];
   subtitles: SubtitleEntry[];
+  /** Spoken lines to lay onto the timeline. */
+  voiceTracks?: VoiceTrack[];
   projectId: string;
   shotDurations: number[];
   transitions?: TransitionType[]; // transition between shot[i] and shot[i+1], length = videoPaths.length - 1
@@ -412,33 +414,45 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
     fs.renameSync(concatOutputPath, outputPath);
   }
 
+  // Step 2b: Lay the spoken lines onto the timeline.
+  const voiceTracks = params.voiceTracks ?? [];
+  if (voiceTracks.length > 0) {
+    try {
+      const voiced = await mixVoiceTracks(outputPath, voiceTracks);
+      if (voiced !== outputPath) {
+        fs.renameSync(voiced, outputPath);
+      }
+    } catch (err) {
+      console.warn(`[FFmpeg] voice mix failed, keeping the silent track: ${err}`);
+    }
+  }
+
   // Step 3: Mix background music if provided
   if (params.bgmPath && fs.existsSync(path.resolve(params.bgmPath))) {
     const bgmOutputPath = outputPath.replace(/\.mp4$/, `-bgm.mp4`);
     const vol = params.bgmVolume ?? 0.3;
 
     try {
+      // Mix the music under the existing sound instead of replacing it, so
+      // the dialogue and the generated ambience survive.
       await new Promise<void>((resolve, reject) => {
-        ffmpeg()
-          .input(outputPath)
-          .input(path.resolve(params.bgmPath!))
-          .outputOptions([
-            "-map", "0:v",
-            "-map", "1:a",
-            "-c:v", "copy",
-            "-c:a", "aac",
-            "-af", `volume=${vol}`,
-            "-shortest",
-          ])
-          .output(bgmOutputPath)
-          .on("end", () => {
-            fs.unlinkSync(outputPath);
-            fs.renameSync(bgmOutputPath, outputPath);
-            resolve();
-          })
-          .on("error", (err) => reject(err))
-          .run();
+        const args = [
+          "-y",
+          "-i", outputPath,
+          "-i", path.resolve(params.bgmPath!),
+          "-filter_complex",
+          `[0:a]volume=1.0[base];[1:a]volume=${vol}[bgm];[base][bgm]amix=inputs=2:duration=first:dropout_transition=0[mixed]`,
+          "-map", "0:v",
+          "-map", "[mixed]",
+          "-c:v", "copy",
+          "-c:a", "aac",
+          "-shortest",
+          bgmOutputPath,
+        ];
+        execFile("ffmpeg", args, (err) => (err ? reject(err) : resolve()));
       });
+      fs.unlinkSync(outputPath);
+      fs.renameSync(bgmOutputPath, outputPath);
     } catch (err) {
       console.warn(`[FFmpeg] BGM mix failed, skipping: ${err}`);
     }
@@ -449,4 +463,78 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
     videoPath: path.relative(process.cwd(), outputPath),
     srtPath: srtPath ? path.relative(process.cwd(), srtPath) : undefined,
   };
+}
+
+export interface VoiceTrack {
+  /** Local path of the spoken line. */
+  path: string;
+  /** Absolute start time on the finished timeline, in seconds. */
+  startSeconds: number;
+}
+
+/**
+ * Lay the spoken lines onto the movie's audio track.
+ *
+ * The video keeps its own audio (the generated ambience) at a lower level and
+ * the voice lines are mixed on top, so the dialogue is always audible.
+ */
+export async function mixVoiceTracks(
+  videoPath: string,
+  tracks: VoiceTrack[],
+): Promise<string> {
+  const usable = tracks.filter((t) => fs.existsSync(t.path));
+  if (usable.length === 0) return videoPath;
+
+  const outPath = videoPath.replace(/\.mp4$/, "-voiced.mp4");
+  const hasAudio = await hasAudioStream(videoPath);
+
+  const args: string[] = ["-y", "-i", videoPath];
+  for (const track of usable) args.push("-i", track.path);
+
+  const filters: string[] = [];
+  const labels: string[] = [];
+  if (hasAudio) {
+    filters.push("[0:a]volume=0.65[base]");
+    labels.push("[base]");
+  }
+  usable.forEach((track, i) => {
+    const delay = Math.max(0, Math.round(track.startSeconds * 1000));
+    filters.push(`[${i + 1}:a]adelay=${delay}|${delay},volume=1.6[v${i}]`);
+    labels.push(`[v${i}]`);
+  });
+  filters.push(
+    `${labels.join("")}amix=inputs=${labels.length}:duration=first:dropout_transition=0[mixed]`,
+  );
+
+  args.push(
+    "-filter_complex",
+    filters.join(";"),
+    "-map",
+    "0:v",
+    "-map",
+    "[mixed]",
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    outPath,
+  );
+
+  await new Promise<void>((resolve, reject) => {
+    execFile("ffmpeg", args, (err) => (err ? reject(err) : resolve()));
+  });
+
+  return outPath;
+}
+
+function hasAudioStream(filePath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(
+      "ffprobe",
+      ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", filePath],
+      (err, stdout) => resolve(!err && stdout.toString().trim().length > 0),
+    );
+  });
 }

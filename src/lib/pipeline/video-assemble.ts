@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { db } from "@/lib/db";
+
+const uploadDir = process.env.UPLOAD_DIR || "./uploads";
 import { shots, projects, episodes, dialogues, characters } from "@/lib/db/schema";
 import { eq, asc } from "drizzle-orm";
 import { assembleVideo } from "@/lib/video/ffmpeg";
@@ -53,6 +57,17 @@ export async function handleVideoAssemble(task: Task) {
     endRatio?: number;
   }[] = [];
 
+  // Spoken lines, laid onto the same timeline as the subtitles.
+  const voiceTracks: { path: string; startSeconds: number }[] = [];
+  const voiceStartTimes: number[] = [];
+  {
+    let acc = 0;
+    for (const shot of completedShots) {
+      voiceStartTimes.push(acc);
+      acc += shot.duration ?? 10;
+    }
+  }
+
   for (const shot of completedShots) {
     const shotDialogues = await db
       .select({
@@ -62,6 +77,7 @@ export async function handleVideoAssemble(task: Task) {
         shotSequence: shots.sequence,
         startRatio: dialogues.startRatio,
         endRatio: dialogues.endRatio,
+        audioUrl: dialogues.audioUrl,
       })
       .from(dialogues)
       .innerJoin(characters, eq(dialogues.characterId, characters.id))
@@ -84,6 +100,12 @@ export async function handleVideoAssemble(task: Task) {
         startRatio: sr,
         endRatio: er,
       });
+      if (d.audioUrl) {
+        const audioPath = path.resolve(uploadDir, d.audioUrl);
+        if (fs.existsSync(audioPath)) {
+          voiceTracks.push({ path: audioPath, startSeconds: voiceStartTimes[d.shotSequence - 1] + (sr ?? 0) * (completedShots.find((sh) => sh.sequence === d.shotSequence)?.duration ?? 10) });
+        }
+      }
     });
   }
 
@@ -117,6 +139,7 @@ export async function handleVideoAssemble(task: Task) {
   const result = await assembleVideo({
     videoPaths,
     subtitles,
+    voiceTracks,
     projectId: payload.projectId,
     shotDurations: completedShots.map((s) => s.duration ?? 10),
     transitions,

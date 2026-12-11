@@ -21,6 +21,7 @@ export function registerPipelineHandlers() {
     shot_split: async (task) => (await import("./shot-split")).handleShotSplit(task),
     frame_generate: async (task) => (await import("./frame-generate")).handleFrameGenerate(task),
     video_generate: async (task) => (await import("./video-generate")).handleVideoGenerate(task),
+    voice_generate: async (task) => (await import("./voice-generate")).handleVoiceGenerate(task),
     video_assemble: async (task) => (await import("./video-assemble")).handleVideoAssemble(task),
   });
 }

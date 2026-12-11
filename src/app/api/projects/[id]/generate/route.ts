@@ -58,6 +58,7 @@ import { buildRefVideoPromptRequest } from "@/lib/ai/prompts/ref-video-prompt-ge
 import { buildCharacterTurnaroundPrompt } from "@/lib/ai/prompts/character-image";
 import { generateCharacterTurnaround } from "@/lib/pipeline/character-image";
 import { generateKeyframePrompts } from "@/lib/pipeline/keyframe-prompts";
+import { handleVoiceGenerate } from "@/lib/pipeline/voice-generate";
 import { assembleVideo } from "@/lib/video/ffmpeg";
 import { parseRefImages, serializeRefImages, appendToHistory, type RefImage } from "@/lib/ref-image-utils";
 import {
@@ -318,6 +319,10 @@ export async function POST(
 
   if (action === "video_assemble") {
     return handleVideoAssembleSync(projectId, payload, episodeId);
+  }
+
+  if (action === "voice_generate") {
+    return handleVoiceGenerateSync(projectId, userId, payload, episodeId);
   }
 
   if (action === "batch_ref_image_generate") {
@@ -2766,6 +2771,26 @@ async function handleBatchReferenceVideo(
 }
 
 // --- video_assemble: synchronous ffmpeg concat + subtitle burn ---
+
+
+/**
+ * Generate the spoken audio for the episode's dialogue lines.
+ */
+async function handleVoiceGenerateSync(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  episodeId?: string,
+) {
+  const shotIds = Array.isArray(payload?.shotIds) ? (payload!.shotIds as string[]) : undefined;
+  const result = await handleVoiceGenerate({
+    id: genId(),
+    type: "voice_generate",
+    status: "running",
+    payload: { projectId, userId, episodeId, shotIds },
+  } as never);
+  return NextResponse.json(result);
+}
 
 async function handleVideoAssembleSync(projectId: string, payload?: Record<string, unknown>, episodeId?: string) {
   let generationModeValue: string = "keyframe";
