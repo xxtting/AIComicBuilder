@@ -10,6 +10,7 @@ import {
   layoutDialogueRatios,
   isNarratorSpeaker,
 } from "@/lib/dialogue-matching";
+import { formatSubtitleLine } from "@/lib/video/subtitle-layout";
 import { callAgent, callAgentStream, validateAgentOutput, type AgentCategory, type AgentConfig } from "@/lib/ai/agent-caller";
 import { getBatchConcurrencyLimit, mapWithConcurrency, mapWithConcurrencyValues } from "@/lib/utils/concurrency";
 import { resolveStoredModelConfig, hydrateMissingWorkflows } from "@/lib/ai/server-model-config";
@@ -38,6 +39,9 @@ async function callAndValidateAgent(
 import { eq, asc, and, lt, gt, desc, or, isNull, inArray } from "drizzle-orm";
 import { getUserIdFromRequest } from "@/lib/get-user-id";
 import path from "path";
+import fs from "node:fs";
+import { prepareCharacterReference } from "@/lib/character-reference";
+import { stableSeed } from "@/lib/ai/providers/comfyui";
 import { id as genId } from "@/lib/id";
 import { enqueueTask } from "@/lib/task-queue";
 import type { TaskType } from "@/lib/task-queue";
@@ -1743,7 +1747,11 @@ async function handleBatchFrameGenerate(
         const filteredChars = shotCharNameSet.size > 0
           ? charsWithImages.filter((c) => shotCharNameSet.has(c.name))
           : charsWithImages;
-        const shotCharRefImages = filteredChars.map((c) => c.referenceImage!);
+        // A four-view sheet reads as "four people" to the image model, so
+        // feed the front view of each character instead of the whole sheet.
+        const shotCharRefImages = await Promise.all(
+          filteredChars.map((c) => prepareCharacterReference(c.referenceImage!)),
+        );
         const shotCharRefLabels = filteredChars.map((c) => c.name);
         const shotCharsForPersist = filteredChars.length > 0 ? filteredChars.map((c) => c.name) : undefined;
 
@@ -1754,11 +1762,13 @@ async function handleBatchFrameGenerate(
           characterDescriptions,
           slotContents: frameFirstSlots,
         });
+        const frameSeed = stableSeed(`${shot.id}:${filteredChars.map((c) => c.id).join(",")}`);
         const firstFramePath = await ai.generateImage(firstPrompt, {
           ...imageOpts,
           quality: "hd",
           referenceImages: shotCharRefImages,
           referenceLabels: shotCharRefLabels,
+          seed: frameSeed,
         });
 
         const lastPrompt = buildLastFramePrompt({
@@ -1890,7 +1900,11 @@ async function handleSingleFrameGenerate(
   const filteredChars = shotCharNameSet.size > 0
     ? projectCharacters.filter((c) => c.referenceImage && shotCharNameSet.has(c.name))
     : projectCharacters.filter((c) => c.referenceImage);
-  const shotCharRefImages = filteredChars.map((c) => c.referenceImage as string);
+  // Feed the front view of each character instead of the whole four-view
+  // sheet (the model reads a sheet as four different people).
+  const shotCharRefImages = await Promise.all(
+    filteredChars.map((c) => prepareCharacterReference(c.referenceImage as string)),
+  );
 
   const ai = resolveImageProvider(modelConfig, versionedUploadDir);
   const imageOpts = ratioToImageOpts(payload?.ratio as string | undefined);
@@ -1911,6 +1925,7 @@ async function handleSingleFrameGenerate(
       ...imageOpts,
       quality: "hd",
       referenceImages: shotCharRefImages,
+      seed: stableSeed(`${shot.id}:${filteredChars.map((c) => c.id).join(",")}`),
     });
 
     const lastPrompt = buildLastFramePrompt({
@@ -2936,6 +2951,7 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
         shotSequence: shots.sequence,
         startRatio: dialogues.startRatio,
         endRatio: dialogues.endRatio,
+        audioUrl: dialogues.audioUrl,
       })
       .from(dialogues)
       .innerJoin(characters, eq(dialogues.characterId, characters.id))
@@ -2948,7 +2964,7 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
       const sr = d.startRatio ? parseFloat(String(d.startRatio)) : undefined;
       const er = d.endRatio ? parseFloat(String(d.endRatio)) : undefined;
       allSubtitles.push({
-        text: `${d.characterName}: ${d.text}`,
+        text: formatSubtitleLine(d.characterName, d.text),
         shotSequence: d.shotSequence,
         dialogueSequence: idx,
         dialogueCount: count,
@@ -2958,10 +2974,42 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
     });
   }
 
+  // Spoken lines, laid onto the same timeline as the subtitles.
+  const voiceTracks: { path: string; startSeconds: number }[] = [];
+  {
+    const shotStart: number[] = [];
+    let acc = 0;
+    for (const shot of completedShots) {
+      shotStart.push(acc);
+      acc += shot.duration ?? 10;
+    }
+    for (const shot of completedShots) {
+      const rows = await db
+        .select({
+          text: dialogues.text,
+          audioUrl: dialogues.audioUrl,
+          startRatio: dialogues.startRatio,
+          sequence: dialogues.sequence,
+        })
+        .from(dialogues)
+        .where(eq(dialogues.shotId, shot.id))
+        .orderBy(asc(dialogues.sequence));
+      for (const row of rows) {
+        if (!row.audioUrl) continue;
+        const audioPath = path.resolve(process.env.UPLOAD_DIR || "./uploads", row.audioUrl);
+        if (!fs.existsSync(audioPath)) continue;
+        const sr = row.startRatio ? parseFloat(String(row.startRatio)) : 0;
+        const start = shotStart[shot.sequence - 1] ?? 0;
+        voiceTracks.push({ path: audioPath, startSeconds: start + sr * (shot.duration ?? 10) });
+      }
+    }
+  }
+
   try {
     const result = await assembleVideo({
       videoPaths,
       subtitles: allSubtitles,
+      voiceTracks,
       projectId,
       shotDurations: completedShots.map((s) => s.duration ?? 10),
       transitions,
