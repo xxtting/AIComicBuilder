@@ -79,5 +79,10 @@ export function buildCharacterExtractPrompt(screenplay: string): string {
 ${screenplay}
 --- END ---
 
-IMPORTANT: Your output language MUST match the language of the screenplay above. If it is in Chinese, write ALL fields (name, description, personality) in Chinese.`;
+IMPORTANT: Your output language MUST match the language of the screenplay above. If it is in Chinese, write ALL fields (name, description, personality, voice) in Chinese.
+
+ALSO REQUIRED FOR EVERY CHARACTER — a structured "voice" profile:
+- gender (男声 / 女声 / 中性), ageRange (少年 / 青年 / 中年 / 老年), timbre (2-4 keyword tone, e.g. 低沉沙哑), speed (pace + rough words-per-minute), toneHabits (one sentence on how the character speaks), catchphrase (a 10-20 character catchphrase the character would actually repeat)
+- The voice must agree with the visual description — age, gender, identity and temperament cannot contradict each other
+- Append a one-line voice summary to performanceStyle, prefixed with 「声音：」 — this line is the character's voice anchor for TTS dubbing and for native-audio video prompts, and it must stay identical across every shot of the project`;
 }

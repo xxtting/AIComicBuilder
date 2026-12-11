@@ -24,6 +24,9 @@ function getLabels(lang: "zh" | "en") {
         period: "。",
         colon: "：",
         paren: { open: "（", close: "）" },
+        language: "中文",
+        defaultTone: "中性",
+        offscreenTone: "画外叙述",
       }
     : {
         characterAppearance: "Character Appearance",
@@ -40,7 +43,153 @@ function getLabels(lang: "zh" | "en") {
         period: ".",
         colon: ": ",
         paren: { open: "(", close: ")" },
+        language: "English",
+        defaultTone: "neutral",
+        offscreenTone: "voiceover",
       };
+}
+
+
+/**
+ * Dialogue dialects.
+ *
+ * The prompt is sent to a video model, and every platform reads the speech
+ * line differently. The dialect is picked through the `dialogue_dialect`
+ * slot (see dialogueDialectBlock) — no dialect is hard-wired here.
+ *
+ * No dialect wraps the line in double quotes: Veo's guide is explicit that
+ * quotes make the model render the words into the picture.
+ */
+export type DialogueDialectId = "seedance-cn" | "veo" | "kling" | "sora" | "h3";
+
+export interface DialogueDialect {
+  id: DialogueDialectId;
+  /** Prefix of an on-screen line (empty = no tag). */
+  onScreenLabel: string;
+  /** Prefix of an off-screen line (empty = no tag). */
+  offScreenLabel: string;
+  /** Whether the line is wrapped in double quotes. Off by default. */
+  useQuotes: boolean;
+  /** Prefix of the sound-effect line. */
+  sfxLabel: string;
+  /** Prefix of the ambient line. */
+  ambientLabel: string;
+}
+
+const DIALECT_TABLE: Record<DialogueDialectId, DialogueDialect> = {
+  "seedance-cn": {
+    id: "seedance-cn",
+    onScreenLabel: "【对白口型】",
+    offScreenLabel: "【画外音】",
+    useQuotes: false,
+    sfxLabel: "音效：",
+    ambientLabel: "环境声：",
+  },
+  veo: {
+    id: "veo",
+    onScreenLabel: "",
+    offScreenLabel: "画外：",
+    useQuotes: false,
+    sfxLabel: "音效：",
+    ambientLabel: "环境声：",
+  },
+  kling: {
+    id: "kling",
+    onScreenLabel: "",
+    offScreenLabel: "画外：",
+    useQuotes: false,
+    sfxLabel: "音效：",
+    ambientLabel: "环境声：",
+  },
+  sora: {
+    id: "sora",
+    onScreenLabel: "",
+    offScreenLabel: "画外：",
+    useQuotes: false,
+    sfxLabel: "音效：",
+    ambientLabel: "环境声：",
+  },
+  h3: {
+    id: "h3",
+    onScreenLabel: "",
+    offScreenLabel: "画外音：",
+    useQuotes: false,
+    sfxLabel: "音效：",
+    ambientLabel: "环境声：",
+  },
+};
+
+/**
+ * Read the active dialect from the `dialogue_dialect` slot. Falls back to the
+ * Chinese-platform dialect when the slot is missing or unreadable.
+ */
+function resolveDialect(
+  slotContents: Record<string, string> | undefined,
+  promptKey: string,
+): DialogueDialect {
+  const text = resolveSlot(slotContents, promptKey, "dialogue_dialect", "");
+  const idMatch = text.match(/当前方言[：:]\s*([A-Za-z0-9_-]+)/);
+  const base =
+    DIALECT_TABLE[idMatch?.[1] as DialogueDialectId] ??
+    DIALECT_TABLE["seedance-cn"];
+  const dialect: DialogueDialect = { ...base };
+
+  const onScreen = text.match(/画内对白标签[：:]\s*(\S+)/);
+  if (onScreen) dialect.onScreenLabel = onScreen[1];
+  const offScreen = text.match(/画外旁白标签[：:]\s*(\S+)/);
+  if (offScreen) dialect.offScreenLabel = offScreen[1];
+  const quotes = text.match(/台词引号[：:]\s*(\S+)/);
+  if (quotes) dialect.useQuotes = /^(有|是|yes|true)$/i.test(quotes[1]);
+  const sfx = text.match(/音效行标签[：:]\s*(\S+)/);
+  if (sfx) dialect.sfxLabel = sfx[1];
+  const ambient = text.match(/环境声行标签[：:]\s*(\S+)/);
+  if (ambient) dialect.ambientLabel = ambient[1];
+  return dialect;
+}
+
+/**
+ * Split the shot's sound design into the ambient bed and the sound effects.
+ *
+ * The shot layer writes "环境声：…；音效：…"; anything else is treated as a
+ * plain ambient description.
+ */
+function splitSoundDesign(soundDesign?: string | null): {
+  ambient: string;
+  sfx: string;
+} {
+  if (!soundDesign) return { ambient: "", sfx: "" };
+  const text = soundDesign.trim();
+  if (!text) return { ambient: "", sfx: "" };
+  const ambientMatch = text.match(/环境声[：:]\s*([^；;]*)/);
+  const sfxMatch = text.match(/音效[：:]\s*([^；;]*)/);
+  if (ambientMatch || sfxMatch) {
+    return {
+      ambient: ambientMatch ? ambientMatch[1].trim() : "",
+      sfx: sfxMatch ? sfxMatch[1].trim() : "",
+    };
+  }
+  return { ambient: text, sfx: "" };
+}
+
+/**
+ * Render one speech line in the active dialect.
+ */
+function formatDialogueLine(
+  d: {
+    characterName: string;
+    text: string;
+    offscreen?: boolean;
+    visualHint?: string;
+  },
+  dialect: DialogueDialect,
+  lang: "zh" | "en",
+): string {
+  const L = getLabels(lang);
+  const tag = d.offscreen ? dialect.offScreenLabel : dialect.onScreenLabel;
+  const tone = d.visualHint || (d.offscreen ? L.offscreenTone : L.defaultTone);
+  const body = dialect.useQuotes ? `"${d.text}"` : d.text;
+  const head = `${d.characterName}${L.paren.open}${tone}, ${L.language}${L.paren.close}: `;
+  return tag ? `${tag}${head}${body}` : `${head}${body}`;
 }
 
 function buildCharacterLine(characters?: CharacterRef[], lang: "zh" | "en" = "zh"): string | null {
@@ -79,6 +228,7 @@ export function buildReferenceVideoPrompt(params: {
   duration?: number;
   characters?: CharacterRef[];
   dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string }>;
+  soundDesign?: string | null;
   slotContents?: Record<string, string>;
 }): string {
   const lang = detectLanguage(params.videoScript);
@@ -101,31 +251,33 @@ export function buildReferenceVideoPrompt(params: {
   lines.push(``);
   lines.push(`${L.camera}${L.colon}${params.cameraDirection}${L.period}`);
 
+  const dialect = resolveDialect(params.slotContents, "ref_video_generate");
+  const dialogueFormatText = resolveSlot(
+    params.slotContents,
+    "ref_video_generate",
+    "dialogue_format",
+    ""
+  );
+  // A customised dialogue_format may still carry its own tags — keep them.
+  const activeDialect: DialogueDialect = {
+    ...dialect,
+    onScreenLabel: extractLabel(dialogueFormatText, "画内对白", dialect.onScreenLabel),
+    offScreenLabel: extractLabel(dialogueFormatText, "画外旁白", dialect.offScreenLabel),
+  };
+
   if (params.dialogues?.length) {
-    // Resolve dialogue format slot to extract labels
-    const dialogueFormatText = resolveSlot(
-      params.slotContents,
-      "ref_video_generate",
-      "dialogue_format",
-      ""
-    );
-
-    // Extract labels from the slot content, or use lang-aware defaults
-    const defaultOnScreen = lang === "zh" ? "【对白口型】" : "[Dialogue Lip Sync]";
-    const defaultOffScreen = lang === "zh" ? "【画外音】" : "[Off-screen Voice]";
-    const onScreenLabel = extractLabel(dialogueFormatText, "画内对白", defaultOnScreen);
-    const offScreenLabel = extractLabel(dialogueFormatText, "画外旁白", defaultOffScreen);
-
     lines.push(``);
     for (const d of params.dialogues) {
-      if (d.offscreen) {
-        lines.push(`${offScreenLabel}${d.characterName}: "${d.text}"`);
-      } else {
-        const label = d.visualHint ? `${d.characterName}${L.paren.open}${d.visualHint}${L.paren.close}` : d.characterName;
-        lines.push(`${onScreenLabel}${label}: "${d.text}"`);
-      }
+      lines.push(formatDialogueLine(d, activeDialect, lang));
     }
   }
+
+  // Sound effects and ambient bed get their own line — never folded into
+  // the dialogue line (Veo: sound effects / ambient noise / dialogue are
+  // three separate sentences).
+  const { ambient, sfx } = splitSoundDesign(params.soundDesign);
+  if (sfx) lines.push(`${activeDialect.sfxLabel}${sfx}`);
+  if (ambient) lines.push(`${activeDialect.ambientLabel}${ambient}`);
 
   return lines.join("\n");
 }
@@ -139,6 +291,7 @@ export function buildVideoPrompt(params: {
   duration?: number;
   characters?: CharacterRef[];
   dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string }>;
+  soundDesign?: string | null;
   slotContents?: Record<string, string>;
 }): string {
   const lang = detectLanguage(params.videoScript);
@@ -150,11 +303,9 @@ export function buildVideoPrompt(params: {
     lines.push(``);
   }
 
-  const charLine = buildCharacterLine(params.characters, lang);
-  if (charLine) {
-    lines.push(`${L.characterAppearance}${L.colon}${charLine}${L.period}`);
-    lines.push(``);
-  }
+  // No character-appearance line here on purpose: in first/last-frame mode
+  // the frames already carry the cast. Re-describing them makes the prompt
+  // fight the reference frames (Veo: "prompt for motion only").
 
   // Interpolation header from slot or registry default
   const defaultInterpolation = lang === "zh"
@@ -168,6 +319,19 @@ export function buildVideoPrompt(params: {
   );
   lines.push(interpolationHeader);
   lines.push(``);
+
+  // Motion-only discipline. Kept in its own slot so a customised
+  // interpolation_header can never drop it.
+  const motionOnlyRules = resolveSlot(
+    params.slotContents,
+    "video_generate",
+    "motion_only_rules",
+    ""
+  );
+  if (motionOnlyRules) {
+    lines.push(motionOnlyRules);
+    lines.push(``);
+  }
 
   lines.push(params.videoScript);
 
@@ -199,30 +363,29 @@ export function buildVideoPrompt(params: {
     if (hasEnd) lines.push(`${closingLabel} ${params.endFrameDesc}`);
   }
 
+  const dialect = resolveDialect(params.slotContents, "video_generate");
+  const dialogueFormatText = resolveSlot(
+    params.slotContents,
+    "video_generate",
+    "dialogue_format",
+    ""
+  );
+  const activeDialect: DialogueDialect = {
+    ...dialect,
+    onScreenLabel: extractLabel(dialogueFormatText, "画内对白", dialect.onScreenLabel),
+    offScreenLabel: extractLabel(dialogueFormatText, "画外旁白", dialect.offScreenLabel),
+  };
+
   if (params.dialogues?.length) {
-    // Resolve dialogue format slot to extract labels
-    const dialogueFormatText = resolveSlot(
-      params.slotContents,
-      "video_generate",
-      "dialogue_format",
-      ""
-    );
-
-    const defaultOnScreen = lang === "zh" ? "【对白口型】" : "[Dialogue Lip Sync]";
-    const defaultOffScreen = lang === "zh" ? "【画外音】" : "[Off-screen Voice]";
-    const onScreenLabel = extractLabel(dialogueFormatText, "画内对白", defaultOnScreen);
-    const offScreenLabel = extractLabel(dialogueFormatText, "画外旁白", defaultOffScreen);
-
     lines.push(``);
     for (const d of params.dialogues) {
-      if (d.offscreen) {
-        lines.push(`${offScreenLabel}${d.characterName}: "${d.text}"`);
-      } else {
-        const label = d.visualHint ? `${d.characterName}${L.paren.open}${d.visualHint}${L.paren.close}` : d.characterName;
-        lines.push(`${onScreenLabel}${label}: "${d.text}"`);
-      }
+      lines.push(formatDialogueLine(d, activeDialect, lang));
     }
   }
+
+  const { ambient, sfx } = splitSoundDesign(params.soundDesign);
+  if (sfx) lines.push(`${activeDialect.sfxLabel}${sfx}`);
+  if (ambient) lines.push(`${activeDialect.ambientLabel}${ambient}`);
 
   return lines.join("\n");
 }

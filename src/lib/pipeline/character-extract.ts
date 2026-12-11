@@ -6,6 +6,10 @@ import { buildCharacterExtractPrompt } from "@/lib/ai/prompts/character-extract"
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 import { and, eq } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
+import {
+  mergeVoiceIntoPerformanceStyle,
+  type CharacterVoiceProfile,
+} from "@/lib/voice-profile";
 import type { Task } from "@/lib/task-queue";
 
 interface ExtractedChar {
@@ -15,6 +19,8 @@ interface ExtractedChar {
   heightCm?: number;
   bodyType?: string;
   performanceStyle?: string;
+  /** Structured voice profile — the character's voice anchor. */
+  voice?: CharacterVoiceProfile;
 }
 
 interface ExtractedRelation {
@@ -102,7 +108,10 @@ export async function handleCharacterExtract(task: Task) {
         visualHint: char.visualHint ?? "",
         heightCm: char.heightCm || 0,
         bodyType: char.bodyType || "average",
-        performanceStyle: char.performanceStyle || "",
+        performanceStyle: mergeVoiceIntoPerformanceStyle(
+          char.performanceStyle,
+          char.voice,
+        ),
         scope,
         episodeId: payload.episodeId ?? null,
       })

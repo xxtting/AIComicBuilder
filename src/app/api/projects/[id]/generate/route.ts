@@ -39,6 +39,10 @@ import type { TaskType } from "@/lib/task-queue";
 import { buildScriptParsePrompt } from "@/lib/ai/prompts/script-parse";
 import { buildScriptGeneratePrompt } from "@/lib/ai/prompts/script-generate";
 import { buildCharacterExtractPrompt } from "@/lib/ai/prompts/character-extract";
+import {
+  mergeVoiceIntoPerformanceStyle,
+  type CharacterVoiceProfile,
+} from "@/lib/voice-profile";
 import { buildShotSplitPrompt } from "@/lib/ai/prompts/shot-split";
 import { resolvePrompt, resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { getPromptDefinition } from "@/lib/ai/prompts/registry";
@@ -742,6 +746,7 @@ async function handleCharacterExtract(
     heightCm?: number;
     bodyType?: string;
     performanceStyle?: string;
+    voice?: CharacterVoiceProfile;
   }> = Array.isArray(parsed) ? parsed : (parsed.characters || []);
   const extractedRelations: Array<{
     characterA: string;
@@ -765,6 +770,10 @@ async function handleCharacterExtract(
           description: char.description,
           visualHint: char.visualHint ?? existing.visualHint ?? "",
           scope: (char.scope === "guest" ? "guest" : "main") as "main" | "guest",
+          performanceStyle: mergeVoiceIntoPerformanceStyle(
+            existing.performanceStyle,
+            char.voice,
+          ),
         })
         .where(eq(characters.id, existing.id));
       console.log(`[CharacterExtract] Updated existing character "${char.name}" (${existing.id}), desc length: ${char.description.length}`);
@@ -782,7 +791,10 @@ async function handleCharacterExtract(
         visualHint: char.visualHint ?? "",
         heightCm: char.heightCm || 0,
         bodyType: char.bodyType || "average",
-        performanceStyle: char.performanceStyle || "",
+        performanceStyle: mergeVoiceIntoPerformanceStyle(
+          char.performanceStyle,
+          char.voice,
+        ),
         scope,
         episodeId: null,
       });
@@ -1954,6 +1966,7 @@ async function handleSingleVideoGenerate(
       duration: effectiveDuration,
       characters: shotCharacters,
       dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+      soundDesign: shot.soundDesign,
       slotContents: videoSlots,
     });
 
@@ -2111,6 +2124,7 @@ async function handleBatchVideoGenerate(
           duration: effectiveDuration,
           characters: batchCharacters,
           dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+          soundDesign: shot.soundDesign,
           slotContents: videoSlots,
         });
 
@@ -2493,6 +2507,7 @@ async function handleSingleReferenceVideo(
           duration: effectiveDuration,
           characters: projectCharacters,
           dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+          soundDesign: shot.soundDesign,
           slotContents: refVideoSlots,
         });
         videoPrompt = `图像映射：${fullMapping}。\n\n${fallback}`;
@@ -2705,6 +2720,7 @@ async function handleBatchReferenceVideo(
               duration: effectiveDuration,
               characters: projectCharacters,
               dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+              soundDesign: shot.soundDesign,
               slotContents: refVideoSlots,
             });
             videoPrompt = `图像映射：${fullMapping}。\n\n${fallback}`;

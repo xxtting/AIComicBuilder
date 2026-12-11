@@ -9,6 +9,12 @@ import {
   artStyleBlock,
   themeStyleMappingBlock,
   physicsRealismBlock,
+  dialogueContractBlock,
+  shotLanguageBlock,
+  voiceProfileBlock,
+  dialogueDialectBlock,
+  motionOnlyBlock,
+  audioLayerBlock,
 } from "./blocks";
 
 // ── Types ────────────────────────────────────────────────
@@ -502,6 +508,8 @@ const CHAR_EXTRACT_ROLE_DEFINITION = `你是一位资深角色设计师、摄影
 
 你的任务：从剧本中提取每一个需要在画面中出现的角色（无论是否有明确姓名），并生成专业级的视觉规格书，达到真实电影制作宝典的水准。
 
+除了视觉规格书，每个角色还必须配一份**声音档案**（性别 / 年龄段 / 音色关键词 / 语速 / 语气习惯 / 口头禅）——这份档案是后续配音与视频原生音频的音色锚点，必须一次写死、全片复用。
+
 重要：不仅要提取有名字的角色，还要提取以下类型的角色：
 - 以代称出现的角色（如"他"、"那个男人"、"老者"）——为其创造一个简短的标识名（如"遗照男人"、"神秘老者"）
 - 仅以照片、回忆、幻觉等形式出现但需要视觉呈现的角色
@@ -530,7 +538,15 @@ const CHAR_EXTRACT_OUTPUT_FORMAT = `═══ 输出格式 ═══
       "personality": "2-3个塑造姿态、表情和动作的核心性格特质",
       "heightCm": "估算身高（厘米），如175。根据剧本中的线索推断。",
       "bodyType": "slim | average | athletic | heavy | petite | tall",
-      "performanceStyle": "表演风格描述——动作幅度（夸张/细腻）、标志性手势、情绪表达模式"
+      "performanceStyle": "表演风格描述——动作幅度（夸张/细腻）、标志性手势、情绪表达模式",
+      "voice": {
+        "gender": "男声 | 女声 | 中性",
+        "ageRange": "少年 | 青年 | 中年 | 老年",
+        "timbre": "音色关键词，2-4个词连写，如 低沉沙哑 / 清亮少年 / 磁性慵懒",
+        "speed": "语速，如 偏慢，每分钟约 240 字",
+        "toneHabits": "语气习惯，一句话写清说话方式",
+        "catchphrase": "口头禅，10-20个汉字的完整短句"
+      }
     }
   ],
   "relationships": [
@@ -637,6 +653,21 @@ performanceStyle: "标志性动作：[角色在戏中常见的姿势/动作/情�
 
 ${physicsRealismBlock()}`;
 
+const CHAR_EXTRACT_VOICE_PROFILE = `═══ 角色声音档案（voice 字段）═══
+除了视觉规格书，你还要为每个角色立一份**声音档案**——它是后续配音（TTS）与视频原生音频共用的音色锚点。
+
+${voiceProfileBlock()}
+
+【输出位置】
+- 结构化字段写进角色的 "voice" 对象（见输出格式）
+- 同时在角色的 performanceStyle 末尾追加一句声音摘要，用「声音：」开头，例如：
+  performanceStyle: "标志性动作：…… ｜ 声音：青年男声，低沉沙哑，语速偏慢，句尾习惯性压低，口头禅：这事我来扛，你别掺和。"
+- 声音摘要必须与 voice 字段一致——同一角色两处写法不能自相矛盾
+
+【为什么要写】
+- 下游分镜层会把这份声音档案随角色一起下发给每个镜头，保证同一角色全片音色一致
+- 视频提示词里的对白行会引用角色名 + 语气；没有声音档案时，模型只能随机给音色`;
+
 const CHAR_EXTRACT_LANGUAGE_RULES = `【关键语言规则】所有字段必须使用与剧本相同的语言。中文剧本 → 中文输出。英文剧本 → 英文输出。角色名必须与剧本中完全一致。
 
 仅返回JSON数组。不要markdown。不要评论。`;
@@ -656,6 +687,7 @@ const characterExtractDef: PromptDefinition = {
       CHAR_EXTRACT_DESCRIPTION_REQUIREMENTS,
       true
     ),
+    slot("voice_profile", CHAR_EXTRACT_VOICE_PROFILE, true),
     slot("writing_rules", CHAR_EXTRACT_WRITING_RULES, true),
     slot("language_rules", CHAR_EXTRACT_LANGUAGE_RULES, false),
   ],
@@ -672,6 +704,8 @@ const characterExtractDef: PromptDefinition = {
       r("scope_rules"),
       "",
       r("description_requirements"),
+      "",
+      r("voice_profile"),
       "",
       r("writing_rules"),
       "",
@@ -962,9 +996,19 @@ const SHOT_SPLIT_OUTPUT_FORMAT_TEMPLATE = `输出 JSON 数组（只输出共享�
     "videoScript": "30-60 字 Seedance 风格散文，驱动视频生成模型",
     "duration": {{MIN_DURATION}}-{{MAX_DURATION}},
     "dialogues": [
-      { "character": "精确角色名", "text": "台词原文（逐字保留，含语气词和标点）" }
+      {
+        "character": "精确角色名（与角色列表逐字一致，含上游写法里的括号视觉标识）",
+        "text": "台词正文（逐字保留，含语气词和标点；不加引号、不写角色名）",
+        "channel": "onscreen | offscreen",
+        "emotion": "本句情绪，如 愤怒 / 克制 / 试探 / 哽咽",
+        "delivery": "表演提示，如 低声 / 语速偏快 / 尾音发颤"
+      }
     ],
     "cameraDirection": "static / dolly in / pan left / push in / orbit left / ... 英文关键词",
+    "compositionGuide": "构图技法 | 景别:中景 | 角度:过肩 | 层次:前景…，中景…，背景…",
+    "focalPoint": "镜头聚焦的对象（角色名或关键物体）",
+    "depthOfField": "shallow | medium | deep",
+    "soundDesign": "环境声：贯穿全镜的底噪；音效：有可见原因的具体音源（两段用分号隔开）",
     "characters": ["镜头中出现的角色名（与角色列表精确一致）"]
   }
 ]`;
@@ -973,7 +1017,7 @@ const SHOT_SPLIT_START_END_FRAME_RULES = `=== 首帧与尾帧要求（关键—�
 每帧都必须是自给自足的图像生成提示词，包含：
 - 构图：画面布局——前景/中景/背景层次，角色位置（左/中/右，三分法），景深
 - 角色：使用精确角色名，描述当前姿态、表情、动作、服装（匹配角色设定图）
-- 镜头：景别（大特写/特写/中景/全景/大全景），角度（平视/仰拍/俯拍/鸟瞰/荷兰角）
+- 镜头：景别与角度必须取自「镜头语言契约」的受控词表，并与本镜头 compositionGuide 里已定的景别/角度保持一致
 - 光线：方向、质感、色温——针对此帧的具体时刻
 - 首帧和尾帧中不要包含对白文本
 
@@ -995,7 +1039,7 @@ const SHOT_SPLIT_START_END_FRAME_RULES = `=== 首帧与尾帧要求（关键—�
 - 一帧只允许 1-2 个视觉焦点；其余角色必须虚化、背对、出画或只给局部
 - 必须写出前景（虚化物/遮挡物）、中景（主体）、背景（环境）三层关系
 - 主体不得与他人并排在同一水平线上，必须有前后错落或高低差
-- 必须写出景别 + 角度 + 焦段三者，且焦段与景别匹配（远景 24-35mm / 中景 50mm / 特写 85-135mm）
+- 必须写出景别 + 角度 + 焦段三者，且焦段与景别匹配（远景 24-35mm / 中景 50mm / 特写 85-135mm）；景别与角度以本镜头的 compositionGuide 为准
 
 【示例】
 startFrame: "全景，三分法构图。画面左侧三分之一处，林晓月（米白衬衫、黑色长直发）骑着旧自行车从巷口驶入，车篮里的葱叶在晚风中微微摆动。弄堂两侧晾衣竿上的花色被单在暖橘色夕阳中轻轻飘荡。青石板路面反射着金色余晖，远处弄堂尽头隐约可见几户人家的灯光。自然光线从画面右上方45度照入，色温偏暖。"
@@ -1095,6 +1139,10 @@ const SHOT_SPLIT_CINEMATOGRAPHY_PRINCIPLES_TEMPLATE = `摄影原则：
 - **运镜服务动作**：推 / 摇 / 跟要服务于当前动作，🚫 不要整集都用同一种运镜
 - **镜头交替**：连续两个镜头不得同时是「全景 + 平视」，情绪高点用近景或特写收`;
 
+const SHOT_SPLIT_DIALOGUE_CONTRACT = `${dialogueContractBlock()}`;
+
+const SHOT_SPLIT_SHOT_LANGUAGE = `${shotLanguageBlock()}`;
+
 const SHOT_SPLIT_LANGUAGE_RULES = `【关键语言规则】所有文本字段（sceneDescription、startFrame、endFrame、motionScript、dialogues.text、dialogues.character）必须使用与剧本相同的语言。如果剧本是中文，所有字段都用中文。只有"cameraDirection"使用英文（技术术语）。
 
 仅返回JSON数组。不要markdown代码块。不要评论。`;
@@ -1111,6 +1159,8 @@ const shotSplitDef: PromptDefinition = {
     slot("role_definition", SHOT_SPLIT_ROLE_DEFINITION, true),
     slot("script_fidelity", SHOT_SPLIT_FIDELITY_RULES, true),
     slot("output_format", SHOT_SPLIT_OUTPUT_FORMAT_TEMPLATE, false),
+    slot("dialogue_contract", SHOT_SPLIT_DIALOGUE_CONTRACT, true),
+    slot("shot_language", SHOT_SPLIT_SHOT_LANGUAGE, true),
     slot("start_end_frame_rules", SHOT_SPLIT_START_END_FRAME_RULES, true),
     slot("motion_script_rules", SHOT_SPLIT_MOTION_SCRIPT_RULES, true),
     slot("video_script_rules", SHOT_SPLIT_VIDEO_SCRIPT_RULES, true),
@@ -1194,6 +1244,10 @@ const shotSplitDef: PromptDefinition = {
       "",
       outputFormat,
       "",
+      r("dialogue_contract"),
+      "",
+      r("shot_language"),
+      "",
       r("motion_script_rules"),
       "",
       r("video_script_rules"),
@@ -1264,7 +1318,15 @@ ${themeStyleMappingBlock()}
 【镜头语言多样性（整集必须成立）】
 - 景别、角度、焦段必须随镜头变化；🚫 连续两个镜头使用相同景别与角度
 - 焦段跟随景别：远景/大全景 24-35mm、全景 28-35mm、中景 50mm、中近景 50-85mm、近景 85mm、特写/大特写 85-135mm
-- 若请求中给出了「本镜镜头语言」，景别与动态瞬间必须遵守`;
+- 若请求中给出了「本镜镜头语言」（分镜层已定），景别与动态瞬间必须遵守；没给才回退到轮换`;
+
+const SHOT_KEYFRAME_ASSETS_SHOT_LANGUAGE = `【镜头语言读取顺序（硬性）】
+- 请求中若给出「本镜镜头语言」→ 它来自分镜层已定的景别 / 角度 / 构图层次，本层必须照办，不得另选景别、不得改成"更好看"的构图
+- 请求中未给出「本镜镜头语言」→ 说明这是旧镜头数据（分镜层没定景别），此时才允许按下方的多样性规则自行轮换
+- 无论哪种来源，焦段必须跟随景别：远景/大全景 24-35mm、全景 28-35mm、中景 50mm、中近景 50-85mm、近景 85mm、特写/大特写 85-135mm
+- 构图层次必须写进提示词：前景一个虚化物或遮挡物、中景唯一视觉焦点、背景环境与光斑
+- 动态瞬间必须是动作进行中的定格（正在迈步 / 正在转身 / 正在抬手 / 正在回头 / 正在松手），不是静止站姿
+- 两帧必须沿用同一景别与同一角度——景别变化交给镜头之间的切换来完成`;
 
 const SHOT_KEYFRAME_ASSETS_OUTPUT_FORMAT = `输出 JSON 数组，每个镜头一个对象。**prompts 数组必须恰好有 2 个元素：第 0 个是首帧、第 1 个是尾帧**。**characters 数组必须只包含此镜头画面中实际出现的角色**（不是项目里所有角色），名字必须与角色列表中完全一致：
 [
@@ -1292,14 +1354,21 @@ const shotKeyframeAssetsDef: PromptDefinition = {
   slots: [
     slot("role_definition", SHOT_KEYFRAME_ASSETS_ROLE, true),
     slot("rules", SHOT_KEYFRAME_ASSETS_RULES, true),
+    slot("shot_language", SHOT_KEYFRAME_ASSETS_SHOT_LANGUAGE, true),
     slot("output_format", SHOT_KEYFRAME_ASSETS_OUTPUT_FORMAT, false),
   ],
   buildFullPrompt(sc) {
     const s = this.slots;
     const r = (k: string) => resolve(sc, s, k);
-    return [r("role_definition"), "", r("rules"), "", r("output_format")].join(
-      "\n"
-    );
+    return [
+      r("role_definition"),
+      "",
+      r("rules"),
+      "",
+      r("shot_language"),
+      "",
+      r("output_format"),
+    ].join("\n");
   },
 };
 
@@ -1569,13 +1638,15 @@ const sceneFrameGenerateDef: PromptDefinition = {
 
 // ─── 11. video_generate ─────────────────────────────────
 
-const VIDEO_INTERPOLATION_HEADER = `用自然中文散文描述从首帧到尾帧之间发生的动态过程。不要使用结构化标签（"Scene:"、"Action:"），不要权重语法（"（xx：1.5）"）。把镜头当一段电影画面来写，语言要让模型"看见"。
+const VIDEO_INTERPOLATION_HEADER = `用自然中文散文描述从首帧到尾帧之间发生的运动。首尾帧已经给出人物、场景、画风与光线，提示词只写"这两帧之间发生了什么"。
 
-写作要点（Seedance 2.0 风格）：
+写作要点（运动导向）：
 - 主体动作：具体的肢体运动——握紧、倾身、回头、抬手、脚步变缓、呼吸停顿；写速度与力度。
-- 环境反应：世界对主体的回应——衣摆翻飞、落叶扬起、光斑掠过墙面、水面扩散的涟漪。
-- 镜头运动：使用具体词——"镜头缓慢推近"/"低角度广角缓缓上摇"/"环绕摇镜快切"/"固定机位"/"希区柯克变焦"；不要"优雅地""柔和地"这种空词。
-- 物理与氛围：材质细节、光影色温、音效线索（脚步声、衣料摩擦、呼吸、环境声），让模型感到"在场"。
+- 环境反应：世界对主体的回应——衣摆翻飞、落叶扬起、光斑掠过墙面、水面扩散的涟漪；必须与主体动作有因果关系。
+- 摄影机运动：使用具体词——"镜头缓慢推近"/"低角度广角缓缓上摇"/"环绕摇镜快切"/"固定机位"/"希区柯克变焦"；一个镜头只用一种运镜；不要"优雅地""柔和地"这种空词。
+- 动作链：起始 → 展开 → 收束，每 2-3 秒一个节拍。
+
+🚫 不重述首尾帧已有的内容：人物外貌、服装、背景细节、光线方向、画风、构图——这些由参考帧提供，写进提示词会和参考帧抢控制权，导致画面漂移。
 
 时长策略：
 - 4-8秒：聚焦一个核心动作，不用时间戳。
@@ -1588,20 +1659,24 @@ const VIDEO_INTERPOLATION_HEADER = `用自然中文散文描述从首帧到尾�
 结尾禁止项（直接写入提示词最后一行）：
 禁止出现水印、字幕、文字 LOGO、标识、时间码、画面边框。`;
 
-const VIDEO_DIALOGUE_FORMAT = `对白格式（每条独立一行，放在画面描述之后）：
-- 画内对白：【对白口型】角色名（视觉标识，情绪）: "台词原文"
-- 画外旁白：【画外音】角色名（情绪）: "台词原文"
+const VIDEO_DIALOGUE_FORMAT = `${audioLayerBlock()}
 
-情绪标注是关键——让模型把口型、呼吸节奏和台词对齐。示例：
-- 【对白口型】苏晚（红裙黑发，冷漠反杀）: "顾总，当初是你说，我连给你提鞋都不配。"
-- 【画外音】旁白（低沉沙哑）: "那一夜，城市比雨还冷。"
-
-音效单独一行，以 "音效：" 开头，与画面描述分开。
-示例：音效：契约撕碎的脆响、宾客窃窃私语、远处低沉的背景弦乐。`;
+【写法示例】
+- 画内对白：角色名（语气, 中文）: 台词原文
+- 画外旁白 / 画外音 / 内心独白：角色名（画外音, 中文）: 台词原文
+- 示例：对白：苏晚（冷漠反杀, 中文）: 顾总，当初是你说，我连给你提鞋都不配。
+- 示例：画外：旁白（低沉沙哑, 中文）: 那一夜，城市比雨还冷。
+- 示例：音效：契约撕碎的脆响、宾客窃窃私语
+- 示例：环境声：雨声持续`;
 
 const VIDEO_FRAME_ANCHORS = `[帧锚点]
-首帧：{{START_FRAME_DESC}}
-尾帧：{{END_FRAME_DESC}}`;
+首帧状态：{{START_FRAME_DESC}}
+尾帧状态：{{END_FRAME_DESC}}
+（只写该帧相对相邻帧的状态差异：姿态、手部位置、视线方向、物件位移、景别变化。禁止重复描述人物外貌、服装、背景、光线、画风——这些由参考帧提供）`;
+
+const VIDEO_MOTION_ONLY_RULES = `${motionOnlyBlock()}`;
+
+const VIDEO_DIALOGUE_DIALECT = `${dialogueDialectBlock()}`;
 
 const videoGenerateDef: PromptDefinition = {
   key: "video_generate",
@@ -1610,7 +1685,9 @@ const videoGenerateDef: PromptDefinition = {
   category: "video",
   slots: [
     slot("interpolation_header", VIDEO_INTERPOLATION_HEADER, true),
+    slot("motion_only_rules", VIDEO_MOTION_ONLY_RULES, true),
     slot("dialogue_format", VIDEO_DIALOGUE_FORMAT, true),
+    slot("dialogue_dialect", VIDEO_DIALOGUE_DIALECT, true),
     slot("frame_anchors", VIDEO_FRAME_ANCHORS, true),
   ],
   buildFullPrompt(sc) {
@@ -1619,7 +1696,11 @@ const videoGenerateDef: PromptDefinition = {
     return [
       r("interpolation_header"),
       "",
+      r("motion_only_rules"),
+      "",
       r("dialogue_format"),
+      "",
+      r("dialogue_dialect"),
       "",
       r("frame_anchors"),
     ].join("\n");
@@ -1645,7 +1726,9 @@ const REF_VIDEO_DURATION_STRATEGY = `=== 时长策略（Seedance 2.0）===
 - 9-12秒：2-3 段时间戳分镜（"0-4秒：…… 5-8秒：……"），60-120 字。
 - 13-15秒：3-4 段时间戳分镜（"0-3秒 / 4-8秒 / 9-12秒 / 13-15秒"），120-200 字，每段编织"角色动作 / 环境反应 / 镜头运动 / 物理音效"四层。
 
-镜头运动必须使用具体词："缓慢推近" / "环绕摇镜快切" / "希区柯克变焦" / "低角度广角上摇" / "定格慢放" / "固定机位"，禁止"优雅地""柔和地"这类空修饰。`;
+镜头运动必须使用具体词："缓慢推近" / "环绕摇镜快切" / "希区柯克变焦" / "低角度广角上摇" / "定格慢放" / "固定机位"，禁止"优雅地""柔和地"这类空修饰。
+
+一个镜头只允许一种运镜（推 / 拉 / 摇 / 移 / 跟 / 升降 / 环绕 / 固定，选一种），禁止同句并列多种运镜；需要复合运镜时拆成时间段分镜。`;
 
 const refVideoGenerateDef: PromptDefinition = {
   key: "ref_video_generate",
@@ -1656,6 +1739,7 @@ const refVideoGenerateDef: PromptDefinition = {
     slot("consistency_rules", REF_VIDEO_CONSISTENCY_RULES, true),
     slot("duration_strategy", REF_VIDEO_DURATION_STRATEGY, true),
     slot("dialogue_format", REF_VIDEO_DIALOGUE_FORMAT, true),
+    slot("dialogue_dialect", VIDEO_DIALOGUE_DIALECT, true),
   ],
   buildFullPrompt(sc) {
     const s = this.slots;
@@ -1666,6 +1750,8 @@ const refVideoGenerateDef: PromptDefinition = {
       r("duration_strategy"),
       "",
       r("dialogue_format"),
+      "",
+      r("dialogue_dialect"),
     ].join("\n");
   },
 };
@@ -1701,6 +1787,9 @@ const REF_VIDEO_PROMPT_MOTION_RULES = `## 核心语法（Seedance @ 引用——
    > 博主台词：挖到本命面霜了！质地像云朵一样软糯，一抹就吸收。
 
    **禁止** 使用 "【对白口型】@图片N（名字）: "台词"" 这种结构化标签。
+
+   **台词原文一律不加双引号、不加书名号**——引号会让模型把台词当成画面文字直接渲染进画面（Veo 官方明确警告）。
+   说话人的音色、语速与语气习惯沿用该角色的**声音档案**（角色卡里的音色锚点），同一角色跨镜头必须一致。
 
 6. **音效**：如果有环境音/动效音，直接融入散文描述（例如 "伴随清脆的剑鸣声" "背景响起低沉的鼓点"），无需单独音效行。
 

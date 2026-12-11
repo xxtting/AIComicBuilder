@@ -46,6 +46,7 @@ import {
 import { AiOptimizeButton } from "./ai-optimize-button";
 import { InlineModelPicker } from "./model-selector";
 import { id as genId } from "@/lib/id";
+import { parseShotLanguagePlan } from "@/lib/ai/prompts/keyframe-prompts";
 
 // Local shape compatible with legacy rendering code, built from ShotAsset.
 interface RefImage {
@@ -193,6 +194,7 @@ export function ShotCard({
   const transitionIn = shot.transitionIn;
   const transitionOut = shot.transitionOut;
   const compositionGuide = shot.compositionGuide;
+  const shotFraming = parseShotLanguagePlan(compositionGuide);
   const focalPoint = shot.focalPoint;
   const depthOfField = shot.depthOfField;
   const soundDesign = shot.soundDesign;
@@ -899,7 +901,9 @@ export function ShotCard({
             </div>
             {compositionGuide && (
               <span className="text-xs text-[--text-muted]">
-                {compositionGuide.replace(/_/g, " ")}
+                {compositionGuide.split("|")[0].trim().replace(/_/g, " ")}
+                {shotFraming?.size ? ` · ${shotFraming.size}` : ""}
+                {shotFraming?.angle ? ` · ${shotFraming.angle}` : ""}
               </span>
             )}
             {focalPoint && (

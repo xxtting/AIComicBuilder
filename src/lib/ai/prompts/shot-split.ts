@@ -37,15 +37,18 @@ export function buildShotSplitSystem(maxDuration: number): string {
         "duration": ${minDuration}-${maxDuration},
         "dialogues": [
           {
-            "character": "准确的角色名称",
-            "text": "该镜头中角色说的台词"
+            "character": "准确的角色名称（与角色列表逐字一致）",
+            "text": "该镜头中角色说的台词（纯台词正文，不加引号、不写角色名）",
+            "channel": "onscreen | offscreen",
+            "emotion": "本句情绪，如 愤怒 / 克制 / 试探 / 哽咽",
+            "delivery": "表演提示，如 低声 / 语速偏快 / 尾音发颤"
           }
         ],
         "cameraDirection": "具体的机位运动指令",
-        "compositionGuide": "rule_of_thirds",
+        "compositionGuide": "rule_of_thirds | 景别:中景 | 角度:过肩 | 层次:前景虚化肩背，中景主体清晰，背景压缩",
         "focalPoint": "镜头聚焦的对象（角色名或关键物体）",
         "depthOfField": "shallow | medium | deep",
-        "soundDesign": "该镜头的环境音/氛围音效",
+        "soundDesign": "环境声：贯穿全镜的底噪；音效：有可见原因的具体音源",
         "musicCue": "该镜头的音乐指示",
         "characters": ["出现在该镜头中的准确角色名"],
         "transitionIn": "cut",
@@ -73,8 +76,13 @@ export function buildShotSplitSystem(maxDuration: number): string {
 - 每个提示应为 30-80 词，描述性强且具体
 - 每个镜头最少 1 张参考图，最多 4 张
 
-=== compositionGuide ===
-- "compositionGuide"：该镜头推荐的构图技法。取值："rule_of_thirds" | "golden_ratio" | "symmetric" | "diagonal" | "frame_within_frame" | "leading_lines" | "center_dominant"。根据场景氛围和动作选择。
+=== compositionGuide（镜头语言在这里定，首尾帧层照办）===
+- 格式固定为："构图技法 | 景别:xxx | 角度:xxx | 层次:前景…，中景…，背景…"
+- 构图技法取值："rule_of_thirds" | "golden_ratio" | "symmetric" | "diagonal" | "frame_within_frame" | "leading_lines" | "center_dominant"。根据场景氛围和动作选择。
+- 景别只能取：大全景 / 远景 / 全景 / 中景 / 中近景 / 近景 / 特写 / 大特写
+- 角度只能取：平视 / 仰拍 / 俯拍 / 鸟瞰 / 过肩 / 主观视角 / 侧面平视 / 低角度仰拍 / 侧逆光 / 前景遮挡
+- 层次必须写出前景（虚化物或遮挡物）、中景（唯一视觉焦点）、背景（环境与光斑）三层
+- 下游的首尾帧提示词会直接沿用这里定下的景别与角度——写不清楚，首尾帧层只能自行轮换，整集节奏会失控
 
 ## 构图指南
 - "rule_of_thirds"：主体位于三分线交叉点。适用于：对话、角色介绍、环境镜头
@@ -90,7 +98,7 @@ export function buildShotSplitSystem(maxDuration: number): string {
 - "depthOfField"："shallow"（背景虚化，电影级散景）| "medium"（平衡）| "deep"（全景深清晰）
 
 === soundDesign 与 musicCue ===
-- "soundDesign"：该镜头的环境音/氛围音效。例如："雨打屋顶、远处雷声"、"热闹的集市人群"、"诡异的寂静"
+- "soundDesign"：写成"环境声：…；音效：…"两段。环境声是贯穿全镜的持续底噪（"雨声持续"、"远处车流声低沉不断"）；音效只写有可见原因的具体音源（衣料摩擦、脚步声、瓷器碰撞）。例如："环境声：雨打屋顶持续；音效：远处雷声闷响、脚步声渐近"
 - "musicCue"：音乐指示。例如："紧张的弦乐渐强"、"静默"、"柔和钢琴渐入"、"欢快的打击乐"
 
 === transitionIn 与 transitionOut ===
@@ -260,7 +268,16 @@ ${screenplay}
 ${characters}
 --- 结束 ---
 ${hintBlock}
-重要：引用角色时使用其准确名称，确保 startFrame/endFrame 中的视觉描述与上方的角色参考一致。${characterPerformanceStyles?.length ? `\n\n--- 角色表演风格 ---\n${characterPerformanceStyles.map((c) => `${c.name}：${c.performanceStyle}`).join("\n")}\n--- 结束 ---\n\n使用每个角色的表演风格来指导其在 startFrame、endFrame 和 motionScript 中的表情、姿势和手势。` : ""}
+重要：引用角色时使用其准确名称，确保 startFrame/endFrame 中的视觉描述与上方的角色参考一致。${characterPerformanceStyles?.length ? `\n\n--- 角色表演风格 ---\n${characterPerformanceStyles.map((c) => `${c.name}：${c.performanceStyle}`).join("\n")}\n--- 结束 ---\n\n使用每个角色的表演风格来指导其在 startFrame、endFrame 和 motionScript 中的表情、姿势和手势。若表演风格里带有「声音：」片段，那是该角色的固定音色档案——对白语气、语速、口头禅一律照它写，同一角色跨镜头不得换说法。` : ""}
+
+## 硬约束速查（写镜头列表时逐条自检）
+- **对白说话人**：dialogues[].character 必须与角色列表逐字一致；禁止简称、昵称、职称、代称与后缀变体
+- **对白画内/画外**：说话人在本镜头 characters 数组里 → channel = onscreen；只有旁白/画外音/内心独白 → channel = offscreen
+- **台词长度**：中文按 4 字/秒，单条台词字数 ≤ 镜头时长(秒) × 4；超了要么拆句，要么拉长镜头，禁止写"语速飞快"
+- **台词正文**：text 里不加双引号、不加书名号、不写角色名前缀——引号会让视频模型把台词当成画面文字渲染进画面
+- **每镜有台词**：每个镜头至少一条 dialogue；纯空镜才允许空数组，并在 motionScript 开头写明"纯空镜，无台词"
+- **镜头语言**：compositionGuide 里必须写全"景别 / 角度 / 层次"三段，景别与角度从受控词表里取；整集景别要有起伏，禁止连续 3 个镜头同景别
+- **声音两层**：soundDesign 写成"环境声：…；音效：…"，环境声贯穿全镜且同场景复用同一条
 
 重要：你的输出语言必须与上方剧本的语言一致。如果是中文剧本，则所有字段使用中文（cameraDirection 除外）。${colorPalette ? `\n\n## 全局色彩方案\n所有镜头必须使用此色彩方案：${colorPalette}。场景描述的色彩应与此调色板一致。\n` : ""}`;
 }

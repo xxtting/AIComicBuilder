@@ -107,12 +107,47 @@ export function buildShotLanguagePlan(sequence: number): ShotLanguagePlan {
   return SHOT_LANGUAGE_PLANS[idx];
 }
 
+/**
+ * Read the framing the shot-split layer already decided.
+ *
+ * The shot layer stores its framing inside compositionGuide using the format
+ * "rule_of_thirds | 景别:中景 | 角度:过肩 | 层次:…". Rows written before the
+ * shot-split layer learned about framing only carry the bare technique, and
+ * this returns null for them — the caller then falls back to the rotation
+ * table above.
+ */
+export function parseShotLanguagePlan(
+  compositionGuide?: string | null,
+): Partial<ShotLanguagePlan> | null {
+  if (!compositionGuide) return null;
+  const parts = compositionGuide
+    .split("|")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+
+  const out: Partial<ShotLanguagePlan> = {};
+  for (const part of parts) {
+    const m = part.match(/^(景别|角度|层次)\s*[:：]\s*(.+)$/);
+    if (!m) continue;
+    const value = m[2].trim();
+    if (!value) continue;
+    if (m[1] === "景别") out.size = value;
+    else if (m[1] === "角度") out.angle = value;
+    else out.focus = value;
+  }
+  return out.size || out.angle || out.focus ? out : null;
+}
+
 export function buildKeyframePromptsRequest(
   shots: Array<{
     sequence: number;
     prompt: string;
     motionScript?: string | null;
     cameraDirection?: string | null;
+    compositionGuide?: string | null;
+    focalPoint?: string | null;
+    depthOfField?: string | null;
   }>,
   characters: Array<{
     name: string;
@@ -121,6 +156,11 @@ export function buildKeyframePromptsRequest(
   }>,
   visualStyle?: string,
   shotLanguage?: ShotLanguagePlan,
+  /**
+   * "shot"   — the framing comes from the shot-split layer and must be kept
+   * "fallback" — no framing was decided upstream, the rotation table applies
+   */
+  shotLanguageSource: "shot" | "fallback" = "fallback",
 ): string {
   const charDescriptions = characters
     .map(
@@ -134,19 +174,27 @@ export function buildKeyframePromptsRequest(
       (s) =>
         `镜头 ${s.sequence}: ${s.prompt}${
           s.motionScript ? `\n动作: ${s.motionScript}` : ""
-        }${s.cameraDirection ? `\n镜头运动: ${s.cameraDirection}` : ""}`
+        }${s.cameraDirection ? `\n镜头运动: ${s.cameraDirection}` : ""}${
+          s.compositionGuide ? `\n镜头语言: ${s.compositionGuide}` : ""
+        }${s.focalPoint ? `\n视觉焦点: ${s.focalPoint}` : ""}${
+          s.depthOfField ? `\n景深: ${s.depthOfField}` : ""
+        }`
     )
     .join("\n\n");
 
   const languageBlock = shotLanguage
     ? [
         "",
-        "【本镜镜头语言（必须遵守，只有角度可以微调）】",
+        shotLanguageSource === "shot"
+          ? "【本镜镜头语言（来自分镜层已定，必须照办）】"
+          : "【本镜镜头语言（分镜层未指定，按轮换表补充）】",
         `- 景别：${shotLanguage.size}`,
         `- 角度：${shotLanguage.angle}`,
         `- 构图层次：${shotLanguage.focus}`,
         `- 动态瞬间：${shotLanguage.motion}`,
-        "（景别与动态瞬间不得更改；若与剧情确实冲突，只能调整角度并说明原因）",
+        shotLanguageSource === "shot"
+          ? "（景别、角度、构图层次都不得更改；若与剧情确实冲突，只能微调角度并说明原因）"
+          : "（景别与动态瞬间不得更改；若与剧情确实冲突，只能调整角度并说明原因）",
       ].join("\n")
     : "";
 

@@ -12,7 +12,11 @@ import { resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { resolvePrompt } from "@/lib/ai/prompts/resolver";
 import { extractJSON } from "@/lib/ai/ai-sdk";
-import { buildKeyframePromptsRequest, buildShotLanguagePlan } from "@/lib/ai/prompts/keyframe-prompts";
+import {
+  buildKeyframePromptsRequest,
+  buildShotLanguagePlan,
+  parseShotLanguagePlan,
+} from "@/lib/ai/prompts/keyframe-prompts";
 import { insertAssetVersion, getActiveAsset } from "@/lib/shot-asset-utils";
 import { mapWithConcurrency, getBatchConcurrencyLimit } from "@/lib/utils/concurrency";
 import type { Task } from "@/lib/task-queue";
@@ -194,12 +198,22 @@ export async function generateKeyframePrompts(
     getBatchConcurrencyLimit(),
     async (shot) => {
       try {
+        // Framing decided at the shot-split layer wins. The rotation table
+        // is only a fallback for shots that predate it (no framing stored).
+        const decidedFraming = parseShotLanguagePlan(shot.compositionGuide);
+        const shotLanguage = decidedFraming
+          ? { ...buildShotLanguagePlan(shot.sequence), ...decidedFraming }
+          : buildShotLanguagePlan(shot.sequence);
+
         const basePromptRequest = buildKeyframePromptsRequest(
           [{
             sequence: shot.sequence,
             prompt: shot.prompt || "",
             motionScript: shot.motionScript,
             cameraDirection: shot.cameraDirection,
+            compositionGuide: shot.compositionGuide,
+            focalPoint: shot.focalPoint,
+            depthOfField: shot.depthOfField,
           }],
           projectCharacters.map((c) => ({
             name: c.name,
@@ -210,7 +224,8 @@ export async function generateKeyframePrompts(
           // Deterministic shot-language rotation: without it the model picks
           // the same framing for nearly every shot and the episode turns into
           // one long group portrait.
-          buildShotLanguagePlan(shot.sequence),
+          shotLanguage,
+          decidedFraming ? "shot" : "fallback",
         );
         const promptRequest = kfRelationsText
           ? basePromptRequest + kfRelationsText
