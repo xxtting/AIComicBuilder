@@ -10,7 +10,7 @@
   "451": {
     "class_type": "UnetLoaderGGUF",
     "inputs": {
-      "unet_name": "qwen-image-2.1-turbo-Q4_K_M.gguf"
+      "unet_name": "qwen-image-2.1-turbo-Q8_0.gguf"
     }
   },
   "452": {
@@ -100,7 +100,7 @@
         0
       ],
       "seed": "{{seed}}",
-      "steps": 25,
+      "steps": 4,
       "cfg": 1,
       "sampler_name": "euler",
       "scheduler": "simple",

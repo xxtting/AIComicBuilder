@@ -16,6 +16,8 @@ export interface ImageOptions {
   referenceLabels?: string[];
   /** Fixed sampler seed. Makes a render reproducible across retries. */
   seed?: number;
+  /** Negative prompt. Defaults to a defect-only list in the ComfyUI provider. */
+  negativePrompt?: string;
 }
 
 export interface AIProvider {

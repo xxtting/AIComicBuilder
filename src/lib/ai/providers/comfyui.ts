@@ -186,6 +186,31 @@ export const ASPECT_RATIO_LABELS: Record<string, string> = {
   "21:9": "21:9 (Ultrawide)",
 };
 
+/**
+ * Default negative prompt.
+ *
+ * The templates left it empty, which let the model produce soft, smudged
+ * frames. These terms only rule out defects, so a project style that asks
+ * for a painterly look is not fought.
+ */
+export const DEFAULT_NEGATIVE_PROMPT = [
+  "模糊",
+  "模糊不清",
+  "低分辨率",
+  "噪点",
+  "涂抹感",
+  "过度柔焦",
+  "失焦",
+  "过曝",
+  "文字",
+  "水印",
+  "logo",
+  "字幕",
+  "多余手指",
+  "手部畸形",
+  "面部畸变",
+].join("，");
+
 /** Default target megapixels for templates that use a ResolutionSelector. */
 export const DEFAULT_MEGAPIXELS = 0.7;
 
@@ -366,7 +391,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
 
     const vars: Record<string, string | number | undefined> = {
       prompt,
-      negative_prompt: "",
+      negative_prompt: options?.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT,
       // A caller-provided seed keeps a render reproducible across retries;
       // without one every attempt samples fresh noise.
       seed: options?.seed ?? Math.floor(Math.random() * 2 ** 31),
