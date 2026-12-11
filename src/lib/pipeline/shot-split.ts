@@ -9,8 +9,36 @@ import { id as genId } from "@/lib/id";
 import {
   matchDialogueCharacter,
   layoutDialogueRatios,
+  isNarratorSpeaker,
 } from "@/lib/dialogue-matching";
 import type { Task } from "@/lib/task-queue";
+
+
+/**
+ * Find or create the project's narrator character.
+ */
+async function ensureNarratorCharacter(
+  projectId: string,
+  projectCharacters: Array<{ id: string; name: string }>,
+): Promise<{ id: string; name: string } | null> {
+  const existing = projectCharacters.find((c) => isNarratorSpeaker(c.name));
+  if (existing) return existing;
+
+  const [created] = await db
+    .insert(characters)
+    .values({
+      id: genId(),
+      projectId,
+      name: "旁白",
+      description: "画外旁白，声音不属于画面中的任何角色。",
+      scope: "main",
+    })
+    .returning();
+  if (created) {
+    projectCharacters.push(created as unknown as { id: string; name: string });
+  }
+  return created ?? null;
+}
 
 export async function handleShotSplit(task: Task) {
   // Speakers that matched no character in the cast. Surfaced in the result so
@@ -143,7 +171,13 @@ export async function handleShotSplit(task: Task) {
       // Exact-name matching dropped most lines on the floor (the model
       // writes "沈砚（束发旧纸）", "卖粟汉子", ...), which left the
       // subtitles empty and the video prompts without any speech.
-      const matchedChar = matchDialogueCharacter(dialogue.character, projectCharacters);
+      let matchedChar = matchDialogueCharacter(dialogue.character, projectCharacters);
+      if (!matchedChar && isNarratorSpeaker(dialogue.character)) {
+        // A narration line has no visible speaker, but the dialogue row needs
+        // a real character to point at. Keep one narrator per project so the
+        // line survives (the subtitle shows it without a name).
+        matchedChar = await ensureNarratorCharacter(payload.projectId, projectCharacters);
+      }
       if (matchedChar) {
         await db.insert(dialogues).values({
           id: genId(),
