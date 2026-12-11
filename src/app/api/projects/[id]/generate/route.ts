@@ -3016,6 +3016,14 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
       videoPaths,
       subtitles: allSubtitles,
       voiceTracks,
+      shotTimeline: (() => {
+        let acc = 0;
+        return completedShots.map((s) => {
+          const entry = { sequence: s.sequence, start: acc, duration: s.duration ?? 10 };
+          acc += s.duration ?? 10;
+          return entry;
+        });
+      })(),
       projectId,
       shotDurations: completedShots.map((s) => s.duration ?? 10),
       transitions,

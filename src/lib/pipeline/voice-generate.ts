@@ -56,6 +56,7 @@ export async function handleVoiceGenerate(task: Task) {
       audioUrl: dialogues.audioUrl,
       characterId: dialogues.characterId,
       characterName: characters.name,
+      characterDescription: characters.description,
       performanceStyle: characters.performanceStyle,
     })
     .from(dialogues)
@@ -82,10 +83,14 @@ export async function handleVoiceGenerate(task: Task) {
       continue;
     }
     const summary = extractVoiceSummary(row.performanceStyle);
-    const voice = pickVoiceForCharacter(
-      parseVoiceSummary(summary),
-      row.characterId,
-    );
+    // Older characters have no voice profile yet: fall back to the gender
+    // mentioned in their visual description.
+    const profile = parseVoiceSummary(summary) ?? {
+      gender: /女/.test(row.characterDescription ?? "") ? "女" : "男",
+      ageRange: /十[五六七八九]|少年|少女/.test(row.characterDescription ?? "") ? "少年" : undefined,
+      timbre: row.characterDescription?.slice(0, 40),
+    };
+    const voice = pickVoiceForCharacter(profile, row.characterId);
     const fileName = `${row.dialogueId}.mp3`;
     try {
       const result = await synthesizeSpeech({

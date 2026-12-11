@@ -11,6 +11,15 @@ type TransitionType = "cut" | "dissolve" | "fade_in" | "fade_out" | "wipeleft" |
 
 const DEFAULT_XFADE_DURATION = 0.5;
 
+export interface ShotTimelineEntry {
+  /** Sequence number of the shot (as stored on the shot row). */
+  sequence: number;
+  /** Absolute start time on the finished timeline, in seconds. */
+  start: number;
+  /** Duration of that shot on the timeline, in seconds. */
+  duration: number;
+}
+
 interface SubtitleEntry {
   text: string;
   shotSequence: number;
@@ -22,6 +31,8 @@ interface SubtitleEntry {
 
 interface AssembleParams {
   videoPaths: string[];
+  /** Explicit shot timeline (needed when shots are missing from the cut). */
+  shotTimeline?: ShotTimelineEntry[];
   subtitles: SubtitleEntry[];
   /** Spoken lines to lay onto the timeline. */
   voiceTracks?: VoiceTrack[];
@@ -85,12 +96,20 @@ interface SubtitleCue {
 function computeSubtitleCues(
   subtitles: SubtitleEntry[],
   shotDurations: number[],
+  timeline?: ShotTimelineEntry[],
 ): SubtitleCue[] {
   const shotStartTimes: number[] = [];
   let cumulative = 0;
   for (const duration of shotDurations) {
     shotStartTimes.push(cumulative);
     cumulative += duration;
+  }
+
+  // When a shot is missing from the cut the sequence numbers no longer match
+  // the positions, so the explicit timeline wins.
+  const timelineBySeq = new Map<number, ShotTimelineEntry>();
+  if (timeline) {
+    for (const entry of timeline) timelineBySeq.set(entry.sequence, entry);
   }
 
   const cues: SubtitleCue[] = [];
