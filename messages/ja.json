@@ -447,6 +447,16 @@
       "restored": "選択したバージョンに復元しました"
     },
     "slots": {
+      "voiceProfile": "キャラクター音声プロファイル",
+      "voiceProfileDesc": "性別・年齢層・声色・話速・口調・口癖——TTS とネイティブ音声の音声アンカー",
+      "dialogueContract": "ダイアログ契約",
+      "dialogueContractDesc": "話者名の完全一致、画面内／外の区別、台词長とショット長さの対応、引用符禁止",
+      "shotLanguage": "ショット言語",
+      "shotLanguageDesc": "画角・アングル・構図レイヤーをシャット層で確定し、キーフレーム層がそのまま引き継ぐ",
+      "motionOnlyRules": "モーション専用規定",
+      "motionOnlyRulesDesc": "先頭・末尾フレーム方式は動きだけを書き、顔・背景・光は再記述しない",
+      "dialogueDialect": "ダイアログ方言",
+      "dialogueDialectDesc": "ターゲットプラットフォームごとにタグと引用符スタイルを切り替える",
       "roleDefinition": "ロール定義",
       "roleDefinitionDesc": "AIのロールとタスクを定義する",
       "languageRules": "言語ルール",
@@ -540,5 +550,129 @@
       "durationStrategy": "尺戦略",
       "durationStrategyDesc": "ショット尺に応じた記述粒度のルール"
     }
+  },
+  "tasks": {
+    "title": "タスクセンター",
+    "subtitle": "すべてのプロジェクトの生成進捗をまとめて確認",
+    "noTasks": "タスクはまだありません",
+    "noTasksHint": "脚本・キャラクター・絵割りの生成を始めると、ここにタスクが表示されます",
+    "loading": "読み込み中...",
+    "overview": "パイプライン概要",
+    "overviewHint": "現在の絞り込み範囲におけるステージ別のタスク数",
+    "stats": {
+      "total": "すべて",
+      "running": "実行中",
+      "pending": "待機中",
+      "completed": "完了",
+      "failed": "失敗",
+      "cancelled": "キャンセル済み"
+    },
+    "filters": {
+      "status": "状態",
+      "project": "プロジェクト",
+      "timeRange": "期間",
+      "type": "タスク種別",
+      "all": "すべて",
+      "allProjects": "すべてのプロジェクト",
+      "allTypes": "すべての種類"
+    },
+    "timeRanges": {
+      "all": "すべての期間",
+      "h1": "直近 1 時間",
+      "h24": "直近 24 時間",
+      "d7": "直近 7 日",
+      "d30": "直近 30 日"
+    },
+    "columns": {
+      "type": "タスク種別",
+      "project": "プロジェクト / 話",
+      "status": "状態",
+      "progress": "進捗",
+      "elapsed": "経過時間",
+      "startedAt": "開始時刻",
+      "error": "失敗理由",
+      "actions": "操作"
+    },
+    "status": {
+      "pending": "待機中",
+      "running": "実行中",
+      "completed": "完了",
+      "failed": "失敗",
+      "cancelled": "キャンセル済み"
+    },
+    "types": {
+      "script_outline": "あらすじ生成",
+      "script_parse": "脚本解析",
+      "character_extract": "キャラクター抽出",
+      "character_image": "キャラクターデザイン図",
+      "keyframe_prompt_generate": "先頭・末尾フレームプロンプト",
+      "shot_split": "絵割り",
+      "frame_generate": "フレーム生成",
+      "video_generate": "動画生成",
+      "video_assemble": "動画合成"
+    },
+    "stages": {
+      "script": "脚本",
+      "character": "キャラクター",
+      "storyboard": "絵割り",
+      "keyframePrompt": "先頭・末尾フレーム",
+      "frame": "画像生成",
+      "video": "動画",
+      "assemble": "合成"
+    },
+    "groupCount": "{count} 件",
+    "groupProgress": "{done}/{total} 完了",
+    "retry": "再試行",
+    "cancel": "タスクをキャンセル",
+    "retrySuccess": "タスクを再キューしました",
+    "retryFailed": "再試行に失敗しました",
+    "cancelSuccess": "タスクをキャンセルしました",
+    "cancelFailed": "キャンセルに失敗しました",
+    "detail": "タスク詳細",
+    "detailSubtitle": "タスクパラメータ・エラー情報・関連アセット",
+    "payloadSummary": "タスクパラメータ",
+    "payloadEmpty": "表示できるパラメータはありません",
+    "fullError": "エラー全文",
+    "noError": "エラー情報はありません",
+    "related": "関連情報",
+    "relatedShot": "関連カット",
+    "relatedCharacter": "関連キャラクター",
+    "relatedEpisode": "話",
+    "relatedAssets": "関連アセット",
+    "noAssets": "関連アセットはありません",
+    "openProject": "プロジェクトを開く",
+    "close": "閉じる",
+    "viewDetail": "詳細を見る",
+    "connection": {
+      "live": "リアルタイム推送",
+      "polling": "ポーリング",
+      "connecting": "接続中",
+      "offline": "切断"
+    },
+    "noValue": "—",
+    "unknown": "不明",
+    "duration": {
+      "seconds": "{value} 秒",
+      "minutes": "{value} 分",
+      "hours": "{value} 時間"
+    },
+    "payload": {
+      "object": "オブジェクト（{count} 項目）",
+      "array": "配列（{count} 件）"
+    },
+    "assetType": {
+      "first_frame": "先頭フレーム",
+      "last_frame": "末尾フレーム",
+      "reference": "参照画像",
+      "keyframe_video": "先頭・末尾フレーム動画",
+      "reference_video": "参照画像動画"
+    },
+    "assetStatus": {
+      "pending": "未生成",
+      "generating": "生成中",
+      "completed": "完了",
+      "failed": "失敗"
+    },
+    "shotSequence": "第 {number} カット"
   }
 }

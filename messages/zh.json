@@ -448,6 +448,16 @@
       "restored": "已恢复到选定版本"
     },
     "slots": {
+      "voiceProfile": "角色声音档案",
+      "voiceProfileDesc": "性别、年龄段、音色、语速、语气习惯与口头禅——TTS 与视频原生音频共用的音色锚点",
+      "dialogueContract": "对白契约",
+      "dialogueContractDesc": "说话人逐字一致、画内/画外标注、台词字数与镜头时长匹配、台词不加引号",
+      "shotLanguage": "镜头语言",
+      "shotLanguageDesc": "分镜层定下景别、角度与构图层次，首尾帧层照办",
+      "motionOnlyRules": "图生视频纪律",
+      "motionOnlyRulesDesc": "首尾帧模式只写运动，不重述人物、背景与光线",
+      "dialogueDialect": "对白方言",
+      "dialogueDialectDesc": "按目标平台切换对白的标签与引号风格",
       "roleDefinition": "角色定义",
       "roleDefinitionDesc": "定义 AI 的角色和任务",
       "languageRules": "语言规则",
@@ -541,5 +551,129 @@
       "durationStrategy": "时长策略",
       "durationStrategyDesc": "按镜头时长分级的描述颗粒度规则"
     }
+  },
+  "tasks": {
+    "title": "任务中心",
+    "subtitle": "全局查看所有项目的生成进度",
+    "noTasks": "暂无任务",
+    "noTasksHint": "开始生成剧本、角色或分镜后，任务会出现在这里",
+    "loading": "加载中...",
+    "overview": "流水线总览",
+    "overviewHint": "按阶段统计当前筛选范围内的任务",
+    "stats": {
+      "total": "全部",
+      "running": "运行中",
+      "pending": "排队中",
+      "completed": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
+    "filters": {
+      "status": "状态",
+      "project": "项目",
+      "timeRange": "时间范围",
+      "type": "任务类型",
+      "all": "全部",
+      "allProjects": "全部项目",
+      "allTypes": "全部类型"
+    },
+    "timeRanges": {
+      "all": "全部时间",
+      "h1": "最近 1 小时",
+      "h24": "最近 24 小时",
+      "d7": "最近 7 天",
+      "d30": "最近 30 天"
+    },
+    "columns": {
+      "type": "任务类型",
+      "project": "项目/剧集",
+      "status": "状态",
+      "progress": "进度",
+      "elapsed": "已耗时",
+      "startedAt": "开始时间",
+      "error": "失败原因",
+      "actions": "操作"
+    },
+    "status": {
+      "pending": "排队中",
+      "running": "运行中",
+      "completed": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
+    "types": {
+      "script_outline": "故事大纲",
+      "script_parse": "剧本解析",
+      "character_extract": "角色提取",
+      "character_image": "角色设计图",
+      "keyframe_prompt_generate": "首尾帧提示词",
+      "shot_split": "分镜拆分",
+      "frame_generate": "首尾帧生成",
+      "video_generate": "视频生成",
+      "video_assemble": "视频合成"
+    },
+    "stages": {
+      "script": "剧本",
+      "character": "角色",
+      "storyboard": "分镜",
+      "keyframePrompt": "首尾帧提示词",
+      "frame": "出图",
+      "video": "视频",
+      "assemble": "合成"
+    },
+    "groupCount": "{count} 个任务",
+    "groupProgress": "已完成 {done}/{total}",
+    "retry": "重试",
+    "cancel": "取消任务",
+    "retrySuccess": "任务已重新排队",
+    "retryFailed": "重试失败",
+    "cancelSuccess": "任务已取消",
+    "cancelFailed": "取消失败",
+    "detail": "任务详情",
+    "detailSubtitle": "查看任务参数、错误信息与关联资产",
+    "payloadSummary": "任务参数摘要",
+    "payloadEmpty": "没有可展示的参数",
+    "fullError": "完整错误信息",
+    "noError": "没有错误信息",
+    "related": "关联内容",
+    "relatedShot": "关联镜头",
+    "relatedCharacter": "关联角色",
+    "relatedEpisode": "所属剧集",
+    "relatedAssets": "关联资产",
+    "noAssets": "暂无关联资产",
+    "openProject": "前往项目",
+    "close": "关闭",
+    "viewDetail": "查看详情",
+    "connection": {
+      "live": "实时推送",
+      "polling": "轮询模式",
+      "connecting": "连接中",
+      "offline": "已断开"
+    },
+    "noValue": "—",
+    "unknown": "未知",
+    "duration": {
+      "seconds": "{value} 秒",
+      "minutes": "{value} 分钟",
+      "hours": "{value} 小时"
+    },
+    "payload": {
+      "object": "对象（{count} 个字段）",
+      "array": "数组（{count} 项）"
+    },
+    "assetType": {
+      "first_frame": "首帧",
+      "last_frame": "尾帧",
+      "reference": "参考图",
+      "keyframe_video": "首尾帧视频",
+      "reference_video": "参考图视频"
+    },
+    "assetStatus": {
+      "pending": "待生成",
+      "generating": "生成中",
+      "completed": "已完成",
+      "failed": "失败"
+    },
+    "shotSequence": "第 {number} 个分镜"
   }
 }

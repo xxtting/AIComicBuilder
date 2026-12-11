@@ -447,6 +447,16 @@
       "restored": "Restored to selected version"
     },
     "slots": {
+      "voiceProfile": "Character voice profile",
+      "voiceProfileDesc": "Gender, age range, timbre, pace, tone habits and catchphrase — the voice anchor for TTS and native audio",
+      "dialogueContract": "Dialogue contract",
+      "dialogueContractDesc": "Exact speaker names, on/off-screen channel, line length vs shot duration, no quotation marks",
+      "shotLanguage": "Shot language",
+      "shotLanguageDesc": "Shot size, angle and composition layers decided at the shot layer and reused by the keyframe layer",
+      "motionOnlyRules": "Motion-only discipline",
+      "motionOnlyRulesDesc": "First/last-frame mode describes movement only — no faces, backgrounds or lighting",
+      "dialogueDialect": "Dialogue dialect",
+      "dialogueDialectDesc": "Switch the dialogue tag and quoting style per target platform",
       "roleDefinition": "Role Definition",
       "roleDefinitionDesc": "Define the AI's role and task",
       "languageRules": "Language Rules",
@@ -540,5 +550,129 @@
       "durationStrategy": "Duration Strategy",
       "durationStrategyDesc": "Description-granularity rules tiered by shot duration"
     }
+  },
+  "tasks": {
+    "title": "Task Center",
+    "subtitle": "Track generation progress across all projects",
+    "noTasks": "No tasks yet",
+    "noTasksHint": "Tasks appear here once you start generating scripts, characters or storyboards",
+    "loading": "Loading...",
+    "overview": "Pipeline Overview",
+    "overviewHint": "Task counts per stage within the current filter",
+    "stats": {
+      "total": "All",
+      "running": "Running",
+      "pending": "Queued",
+      "completed": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "filters": {
+      "status": "Status",
+      "project": "Project",
+      "timeRange": "Time range",
+      "type": "Task type",
+      "all": "All",
+      "allProjects": "All projects",
+      "allTypes": "All types"
+    },
+    "timeRanges": {
+      "all": "All time",
+      "h1": "Last hour",
+      "h24": "Last 24 hours",
+      "d7": "Last 7 days",
+      "d30": "Last 30 days"
+    },
+    "columns": {
+      "type": "Task type",
+      "project": "Project / Episode",
+      "status": "Status",
+      "progress": "Progress",
+      "elapsed": "Elapsed",
+      "startedAt": "Started at",
+      "error": "Failure reason",
+      "actions": "Actions"
+    },
+    "status": {
+      "pending": "Queued",
+      "running": "Running",
+      "completed": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "types": {
+      "script_outline": "Story outline",
+      "script_parse": "Script parsing",
+      "character_extract": "Character extraction",
+      "character_image": "Character sheet",
+      "keyframe_prompt_generate": "Keyframe prompts",
+      "shot_split": "Shot splitting",
+      "frame_generate": "Frame rendering",
+      "video_generate": "Video generation",
+      "video_assemble": "Video assembly"
+    },
+    "stages": {
+      "script": "Script",
+      "character": "Characters",
+      "storyboard": "Storyboard",
+      "keyframePrompt": "Keyframe prompts",
+      "frame": "Frames",
+      "video": "Video",
+      "assemble": "Assembly"
+    },
+    "groupCount": "{count} tasks",
+    "groupProgress": "{done}/{total} done",
+    "retry": "Retry",
+    "cancel": "Cancel task",
+    "retrySuccess": "Task queued again",
+    "retryFailed": "Retry failed",
+    "cancelSuccess": "Task cancelled",
+    "cancelFailed": "Cancel failed",
+    "detail": "Task details",
+    "detailSubtitle": "Task parameters, error message and related assets",
+    "payloadSummary": "Task parameters",
+    "payloadEmpty": "No parameters to show",
+    "fullError": "Full error message",
+    "noError": "No error message",
+    "related": "Related",
+    "relatedShot": "Related shot",
+    "relatedCharacter": "Related character",
+    "relatedEpisode": "Episode",
+    "relatedAssets": "Related assets",
+    "noAssets": "No related assets",
+    "openProject": "Open project",
+    "close": "Close",
+    "viewDetail": "View details",
+    "connection": {
+      "live": "Live push",
+      "polling": "Polling",
+      "connecting": "Connecting",
+      "offline": "Offline"
+    },
+    "noValue": "—",
+    "unknown": "Unknown",
+    "duration": {
+      "seconds": "{value}s",
+      "minutes": "{value}m",
+      "hours": "{value}h"
+    },
+    "payload": {
+      "object": "Object ({count} fields)",
+      "array": "Array ({count} items)"
+    },
+    "assetType": {
+      "first_frame": "First frame",
+      "last_frame": "Last frame",
+      "reference": "Reference image",
+      "keyframe_video": "Keyframe video",
+      "reference_video": "Reference video"
+    },
+    "assetStatus": {
+      "pending": "Pending",
+      "generating": "Generating",
+      "completed": "Done",
+      "failed": "Failed"
+    },
+    "shotSequence": "Shot {number}"
   }
 }

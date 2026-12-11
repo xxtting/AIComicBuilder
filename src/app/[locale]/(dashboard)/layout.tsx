@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { LogoIcon } from "@/components/logo";
 import Link from "next/link";
-import { Settings, Wand2 } from "lucide-react";
+import { ListChecks, Settings, Wand2 } from "lucide-react";
 
 export default async function DashboardLayout({
   children,
@@ -10,6 +10,8 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const t = await getTranslations("common");
+  const tTasks = await getTranslations("tasks");
+  const taskBoardLabel = tTasks("title");
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -23,6 +25,13 @@ export default async function DashboardLayout({
           </span>
         </Link>
         <div className="flex items-center gap-2">
+          <Link
+            href="/tasks"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[--text-muted] transition-colors hover:bg-[--surface] hover:text-[--text-primary]"
+            title={taskBoardLabel}
+          >
+            <ListChecks className="h-4 w-4" />
+          </Link>
           <Link
             href="/settings/prompts"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[--text-muted] transition-colors hover:bg-[--surface] hover:text-[--text-primary]"
