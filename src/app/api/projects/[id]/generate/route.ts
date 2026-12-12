@@ -3139,6 +3139,8 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
     dialogueCount: number;
     startRatio?: number;
     endRatio?: number;
+    /** Measured length of the voice clip - the subtitle uses it. */
+    audioDuration?: number;
   }[] = [];
   for (const shot of completedShots) {
     const shotDialogues = await db
@@ -3150,6 +3152,7 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
         startRatio: dialogues.startRatio,
         endRatio: dialogues.endRatio,
         audioUrl: dialogues.audioUrl,
+        audioDuration: dialogues.audioDuration,
       })
       .from(dialogues)
       .innerJoin(characters, eq(dialogues.characterId, characters.id))
@@ -3168,6 +3171,7 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
         dialogueCount: count,
         startRatio: sr,
         endRatio: er,
+        audioDuration: d.audioDuration ?? undefined,
       });
     });
   }
@@ -3181,6 +3185,12 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
       shotStart.push(acc);
       acc += shot.duration ?? 10;
     }
+    // Position of each shot in the assembled timeline. Indexing by the
+    // database sequence instead shifts every later line as soon as one shot
+    // has no video.
+    const shotIndexBySeq = new Map(
+      completedShots.map((shot, index) => [shot.sequence, index]),
+    );
     for (const shot of completedShots) {
       const rows = await db
         .select({
@@ -3197,7 +3207,9 @@ async function handleVideoAssembleSync(projectId: string, payload?: Record<strin
         const audioPath = path.resolve(process.env.UPLOAD_DIR || "./uploads", row.audioUrl);
         if (!fs.existsSync(audioPath)) continue;
         const sr = row.startRatio ? parseFloat(String(row.startRatio)) : 0;
-        const start = shotStart[shot.sequence - 1] ?? 0;
+        const shotIndex = shotIndexBySeq.get(shot.sequence);
+        if (shotIndex === undefined) continue;
+        const start = shotStart[shotIndex] ?? 0;
         voiceTracks.push({ path: audioPath, startSeconds: start + sr * (shot.duration ?? 10) });
       }
     }
