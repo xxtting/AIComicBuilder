@@ -127,6 +127,11 @@ export async function handleShotSplit(task: Task) {
     .from(propTable)
     .where(eq(propTable.projectId, payload.projectId));
   const propNames = propRows.map((p) => p.name);
+  const sceneRows = await db
+    .select()
+    .from(scenes)
+    .where(eq(scenes.projectId, payload.projectId));
+  const sceneNames = sceneRows.map((s) => s.title);
 
   let userPrompt = buildShotSplitPrompt(
     payload.screenplay,
@@ -135,6 +140,7 @@ export async function handleShotSplit(task: Task) {
     colorPalette || undefined,
     performanceStyles.length > 0 ? performanceStyles : undefined,
     propNames.length > 0 ? propNames : undefined,
+    sceneNames.length > 0 ? sceneNames : undefined,
   ) + relationsText;
 
   // Inject world setting
@@ -187,6 +193,25 @@ export async function handleShotSplit(task: Task) {
         sceneId: sceneId ?? null,
       })
       .returning();
+
+    // Bind the shot to its scene (场景). The scene master plate is then
+    // the anchor that keeps the location identical across shots.
+    const shotSceneName = ((shotData.scene as string) || "").trim();
+    if (shotSceneName) {
+      const matched = sceneRows.find(
+        (sc) =>
+          sc.title === shotSceneName ||
+          safeParseAliases(sc.aliases).includes(shotSceneName),
+      );
+      if (matched) {
+        await db
+          .update(shots)
+          .set({ sceneId: matched.id })
+          .where(eq(shots.id, shotId));
+      } else {
+        console.warn(`[ShotSplit] unknown scene referenced: ${shotSceneName}`);
+      }
+    }
 
     // Record which props appear in this shot (and their state). The names
     // come from the prop menu, so they map 1:1 onto the tracked props.

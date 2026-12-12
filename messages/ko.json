@@ -105,7 +105,13 @@
     "propsQueued": "소품 추출 대기 중",
     "propImagesQueued": "소품 참조 이미지 {count}개 대기 중",
     "propsExtractHint": "샷마다 동일하게 유지해야 할 물건 추출",
-    "propsImageHint": "각 소품의 정면/측면/背面 시트 생성"
+    "propsImageHint": "각 소품의 정면/측면/背面 시트 생성",
+    "extractScenes": "씬 추출",
+    "batchSceneImages": "씬 마스터 이미지 일괄 생성",
+    "scenesQueued": "씬 추출 대기 중",
+    "sceneImagesQueued": "씬 마스터 이미지 {count}개 대기 중",
+    "scenesExtractHint": "장소를 추출하고 같은 장소의 모든 샷이 한 장의 마스터를 공유합니다",
+    "scenesImageHint": "각 씬의-establishing shot을 마스터 이미지로 생성"
   },
   "character": {
     "name": "캐릭터 이름",

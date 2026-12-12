@@ -60,6 +60,7 @@ export default function EpisodeStoryboardPage() {
   const [generatingVideos, setGeneratingVideos] = useState(false);
   const [generatingVoice, setGeneratingVoice] = useState(false);
   const [extractingProps, setExtractingProps] = useState(false);
+  const [extractingScenes, setExtractingScenes] = useState(false);
   const [generatingSceneFrames, setGeneratingSceneFrames] = useState(false);
   const [generatingRefImages, setGeneratingRefImages] = useState(false);
   const [generatingVideoPrompts, setGeneratingVideoPrompts] = useState(false);
@@ -307,6 +308,55 @@ export default function EpisodeStoryboardPage() {
     setBatchProgress(null);
   }
 
+
+  // Scenes (场景): extract the locations, then render one master plate per
+  // location. Every shot in that location reuses the same plate.
+  async function handleExtractScenes() {
+    if (!project) return;
+    setExtractingScenes(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "scene_extract",
+          episodeId: useProjectStore.getState().currentEpisodeId,
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(t("project.scenesQueued"));
+      }
+    } catch (err) {
+      console.error("Scene extract error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setExtractingScenes(false);
+  }
+
+  async function handleBatchSceneImages() {
+    if (!project) return;
+    setExtractingScenes(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "batch_scene_image" }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(t("project.sceneImagesQueued", { count: data?.queued ?? 0 }));
+      }
+    } catch (err) {
+      console.error("Scene image error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setExtractingScenes(false);
+  }
 
   // Props (道具): extract the tracked objects, then render their reference
   // sheets. The sheets are what keeps a sword looking like the same sword
@@ -1155,6 +1205,41 @@ export default function EpisodeStoryboardPage() {
                 </Button>
               </>
             )}
+          </div>
+
+          {/* Scenes (场景) */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="w-4 h-4 flex-shrink-0 flex items-center justify-center rounded-full bg-[--surface] text-[10px] font-bold text-[--text-muted]">
+              场景
+            </span>
+            <Button
+              onClick={handleExtractScenes}
+              disabled={anyGenerating || totalShots === 0}
+              variant="outline"
+              size="sm"
+              title={t("project.scenesExtractHint")}
+            >
+              {extractingScenes ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {t("project.extractScenes")}
+            </Button>
+            <Button
+              onClick={handleBatchSceneImages}
+              disabled={anyGenerating || totalShots === 0}
+              variant="outline"
+              size="sm"
+              title={t("project.scenesImageHint")}
+            >
+              {extractingScenes ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+              {t("project.batchSceneImages")}
+            </Button>
           </div>
 
           {/* Props (道具) */}

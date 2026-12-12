@@ -105,7 +105,13 @@
     "propsQueued": "Prop extraction queued",
     "propImagesQueued": "{count} prop reference images queued",
     "propsExtractHint": "Extract the objects that must look the same across shots",
-    "propsImageHint": "Render a front/side/back sheet for every prop"
+    "propsImageHint": "Render a front/side/back sheet for every prop",
+    "extractScenes": "Extract scenes",
+    "batchSceneImages": "Batch scene master plates",
+    "scenesQueued": "Scene extraction queued",
+    "sceneImagesQueued": "{count} scene master plates queued",
+    "scenesExtractHint": "Extract the locations; every shot in a location shares one plate",
+    "scenesImageHint": "Render one establishing shot per scene as the shared reference"
   },
   "character": {
     "name": "Character Name",

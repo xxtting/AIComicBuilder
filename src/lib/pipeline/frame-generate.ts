@@ -31,7 +31,8 @@ import {
 } from "@/lib/ai/prompts/frame-generate";
 import { resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { eq, and, lt, desc } from "drizzle-orm";
-import { props as propTable, shotProps } from "@/lib/db/schema";
+import { props as propTable, shotProps, scenes as sceneTable } from "@/lib/db/schema";
+import { buildSceneEffectivePrompt } from "@/lib/scene-reference";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset-utils";
 
@@ -70,6 +71,27 @@ function buildReferenceMap(
  * A prop reference locks the object identity; the shot wording may add
  * temporary state (a broken sword), but the object stays the same object.
  */
+/**
+ * The scene anchor, ported from dramaclaw's SCENE ANCHORS block.
+ *
+ * The scene reference locks the architecture, the materials and the fixed
+ * fixtures of the location. Time of day may change the light only - it must
+ * not redesign the place.
+ */
+function buildSceneAnchor(scene: {
+  title: string;
+  effectivePrompt: string;
+}): string {
+  if (!scene) return "";
+  return [
+    "",
+    "=== 场景（SCENE ANCHORS）===",
+    `- 本镜头发生在场景「${scene.title}」。场景参考图锁定该地点的建筑结构、材质、固定陈设与环境身份`,
+    "- 时段只改变光照，不改变结构、陈设和材质",
+    "- 场景描述: " + scene.effectivePrompt,
+  ].join("\n");
+}
+
 function buildPropIdentityLock(
   props: Array<{ name: string; visualPrompt?: string; state?: string }>,
 ): string {
@@ -270,6 +292,38 @@ export async function handleFrameGenerate(task: Task) {
   // Set COMFYUI_MAX_REFS=0 to disable the cap.
   const maxRefs = resolveMaxRefs();
 
+  // The scene (场景) this shot happens in. Its master plate is the anchor
+  // that keeps the location identical from shot to shot.
+  const sceneRows = await db
+    .select()
+    .from(sceneTable)
+    .where(eq(sceneTable.projectId, payload.projectId));
+  const shotScene = shot.sceneId
+    ? sceneRows.find((sc) => sc.id === shot.sceneId)
+    : undefined;
+  const baseScene = shotScene?.baseSceneId
+    ? sceneRows.find((sc) => sc.id === shotScene.baseSceneId)
+    : undefined;
+  const sceneEffective = shotScene
+    ? buildSceneEffectivePrompt(
+        {
+          title: shotScene.title,
+          environmentPrompt: shotScene.environmentPrompt ?? "",
+          description: shotScene.description ?? "",
+          variantPrompt: shotScene.variantPrompt ?? "",
+          variantId: shotScene.variantId ?? "",
+          timeOfDay: shotScene.timeOfDay ?? "",
+          baseSceneId: shotScene.baseSceneId,
+        },
+        baseScene
+          ? {
+              environmentPrompt: baseScene.environmentPrompt ?? "",
+              description: baseScene.description ?? "",
+            }
+          : null,
+      )
+    : "";
+
   // Props (道具) that appear in this shot. Their reference sheets are
   // visual anchors just like the character sheets - they share the same
   // budget, because every extra reference image costs render time.
@@ -293,10 +347,16 @@ export async function handleFrameGenerate(task: Task) {
     !!propRows.find((r) => r.id === p.id)?.referenceImage,
   );
 
-  // Characters first (identity matters most), props take the remainder.
-  const charBudget = Math.max(0, maxRefs - Math.min(propsWithRefs.length, 2));
+  // Characters first (identity matters most), then the scene plate, then
+  // the props - but every extra reference image costs render time, so the
+  // budget is shared.
+  const sceneHasRef = !!shotScene?.referenceImage;
+  const propBudget = Math.min(propsWithRefs.length, 2);
+  const sceneBudget = sceneHasRef ? 1 : 0;
+  const charBudget = Math.max(0, maxRefs - propBudget - sceneBudget);
   const usedRefs = relevantChars.slice(0, charBudget);
-  const usedProps = propsWithRefs.slice(0, Math.min(propsWithRefs.length, 2));
+  const usedProps = propsWithRefs.slice(0, propBudget);
+  const usedScene = sceneBudget ? shotScene : undefined;
 
   // A four-view sheet reads as "four people" to the image model, which
   // fights with shots that also contain several people. Feed the front view
@@ -334,6 +394,12 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
+  if (usedScene) {
+    firstFramePrompt += buildSceneAnchor({
+      title: usedScene.title,
+      effectivePrompt: sceneEffective,
+    });
+  }
   firstFramePrompt += buildPropIdentityLock(shotPropList);
   if (usedRefs.length > 0 || usedProps.length > 0) {
     firstFramePrompt += buildReferenceMap(usedRefs, usedProps);
@@ -341,9 +407,14 @@ export async function handleFrameGenerate(task: Task) {
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
     ...imageOpts,
     quality: "hd",
-    referenceImages: [...charRefImages, ...propRefImages],
+    referenceImages: [
+      ...charRefImages,
+      ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),
+      ...propRefImages,
+    ],
     referenceLabels: [
       ...relevantChars.map((c) => c.name),
+      ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
       ...usedProps.map((p) => `道具·${p.name}`),
     ],
     seed: frameSeed,
@@ -358,6 +429,12 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
+  if (usedScene) {
+    lastFramePrompt += buildSceneAnchor({
+      title: usedScene.title,
+      effectivePrompt: sceneEffective,
+    });
+  }
   lastFramePrompt += buildPropIdentityLock(shotPropList);
   if (usedRefs.length > 0 || usedProps.length > 0) {
     lastFramePrompt += buildReferenceMap(usedRefs, usedProps);
@@ -368,12 +445,17 @@ export async function handleFrameGenerate(task: Task) {
     // Keep the total number of references the same for both frames.
     referenceImages: [
       firstFramePath,
-      ...charRefImages.slice(0, Math.max(0, maxRefs - 1 - usedProps.length)),
+      ...charRefImages.slice(
+        0,
+        Math.max(0, maxRefs - 1 - usedProps.length - (usedScene ? 1 : 0)),
+      ),
+      ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),
       ...propRefImages.slice(0, Math.max(0, maxRefs - 1)),
     ],
     referenceLabels: [
       "首帧/First Frame",
       ...relevantChars.map((c) => c.name),
+      ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
       ...usedProps.map((p) => `道具·${p.name}`),
     ],
     seed: frameSeed + 1,

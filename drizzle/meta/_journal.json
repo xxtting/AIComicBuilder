@@ -407,6 +407,13 @@
       "when": 1778959200000,
       "tag": "0057_add_props",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1779045600000,
+      "tag": "0058_extend_scenes",
+      "breakpoints": true
     }
   ]
 }

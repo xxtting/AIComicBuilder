@@ -4,7 +4,7 @@ import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
 import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
-import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks, props } from "@/lib/db/schema";
+import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks, props, scenes } from "@/lib/db/schema";
 import {
   matchDialogueCharacter,
   layoutDialogueRatios,
@@ -260,6 +260,18 @@ export async function POST(
 
   if (action === "character_extract") {
     return handleCharacterExtract(projectId, userId, modelConfig, episodeId);
+  }
+
+  if (action === "scene_extract") {
+    return handleSceneExtract(projectId, userId, payload, modelConfig, episodeId);
+  }
+
+  if (action === "scene_image") {
+    return handleSceneImage(projectId, userId, payload, modelConfig);
+  }
+
+  if (action === "batch_scene_image") {
+    return handleBatchSceneImage(projectId, userId, payload, modelConfig);
   }
 
   if (action === "prop_extract") {
@@ -904,6 +916,82 @@ async function handleCharacterExtract(
   return NextResponse.json({ characters: extracted });
 }
 
+
+// --- scenes (场景) ----------------------------------------------------------
+
+/**
+ * Extract the locations of an episode. Each scene becomes a master plate
+ * that every shot in that location reuses.
+ */
+async function handleSceneExtract(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+  episodeId?: string,
+) {
+  const task = await enqueueTask({
+    type: "scene_extract",
+    projectId,
+    priority: 6,
+    payload: { projectId, episodeId, userId },
+  });
+  console.log(`[SceneExtract] Queued scene_extract task ${task.id}`);
+  return NextResponse.json({ mode: "async", taskId: task.id }, { status: 202 });
+}
+
+/** Render the master plate of one scene. */
+async function handleSceneImage(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+) {
+  const sceneId = payload?.sceneId as string;
+  if (!sceneId) {
+    return NextResponse.json({ error: "No sceneId provided" }, { status: 400 });
+  }
+  const task = await enqueueTask({
+    type: "scene_image",
+    projectId,
+    priority: 5,
+    payload: { sceneId, projectId, userId },
+  });
+  console.log(`[SceneImage] Queued scene_image task ${task.id}`);
+  return NextResponse.json({ mode: "async", taskId: task.id }, { status: 202 });
+}
+
+/** Render the master plates of every scene that still misses one. */
+async function handleBatchSceneImage(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+) {
+  const sceneRows = await db
+    .select()
+    .from(scenes)
+    .where(eq(scenes.projectId, projectId));
+  const missing = sceneRows.filter((s) => !s.referenceImage);
+  if (!missing.length) {
+    return NextResponse.json({ mode: "async", queued: 0, total: sceneRows.length });
+  }
+  const taskIds: string[] = [];
+  for (const scene of missing) {
+    const task = await enqueueTask({
+      type: "scene_image",
+      projectId,
+      priority: 5,
+      payload: { sceneId: scene.id, projectId, userId },
+    });
+    taskIds.push(task.id);
+  }
+  console.log(`[SceneImage] Queued ${taskIds.length} scene_image tasks`);
+  return NextResponse.json(
+    { mode: "async", taskIds, queued: taskIds.length, total: sceneRows.length },
+    { status: 202 },
+  );
+}
 
 // --- props (道具) -----------------------------------------------------------
 

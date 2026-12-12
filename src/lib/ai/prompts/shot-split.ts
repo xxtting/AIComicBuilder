@@ -52,6 +52,7 @@ export function buildShotSplitSystem(maxDuration: number): string {
         "musicCue": "该镜头的音乐指示",
         "characters": ["出现在该镜头中的准确角色名"],
         "props": ["出现在该镜头中的具名道具（逐字来自道具清单）"],
+        "scene": "本镜头发生的场景名（逐字来自场景清单）",
         "propStates": [{"prop": "道具名", "state": "该道具在本镜头的状态", "stateDescription": "状态的一句视觉描述"}],
         "transitionIn": "cut",
         "transitionOut": "cut",
@@ -65,6 +66,11 @@ export function buildShotSplitSystem(maxDuration: number): string {
 - 出现在该镜头中的准确角色名称数组（来自提供的角色列表）
 - 包括画面中可见的角色，即使他们没有台词
 - 必须与角色列表中提供的角色名完全一致
+
+=== scene（场景）===
+- 每个镜头必须给出它发生的场景，名字必须逐字来自下方【本集场景清单】
+- 同一个地点的所有镜头必须写同一个场景名
+- 没有把握就用清单里最接近的那个，不要自己编
 
 === props（道具）===
 - 只有物理出场、被拿着、被操作、被观看的具名道具才写进 props
@@ -268,7 +274,13 @@ export function buildShotSplitPrompt(
   characterPerformanceStyles?: Array<{ name: string; performanceStyle: string }>,
   /** Names of the tracked props (道具) extracted for this project. */
   propNames?: string[],
+  /** Names of the scenes (场景) extracted for this project. */
+  sceneNames?: string[],
 ): string {
+  const sceneBlock = sceneNames?.length
+    ? `\n\n--- 本集场景清单（scene 只能从这里选，名字逐字一致）---\n${sceneNames.map((n) => `- ${n}`).join("\n")}`
+    : "";
+
   const propBlock = propNames?.length
     ? `\n\n--- 本集道具清单（props 只能从这里选，名字逐字一致）---\n${propNames.map((n) => `- ${n}`).join("\n")}`
     : "";
@@ -286,7 +298,7 @@ ${screenplay}
 --- 角色参考描述 ---
 ${characters}
 --- 结束 ---
-${hintBlock}${propBlock}
+${hintBlock}${sceneBlock}${propBlock}
 重要：引用角色时使用其准确名称，确保 startFrame/endFrame 中的视觉描述与上方的角色参考一致。${characterPerformanceStyles?.length ? `\n\n--- 角色表演风格 ---\n${characterPerformanceStyles.map((c) => `${c.name}：${c.performanceStyle}`).join("\n")}\n--- 结束 ---\n\n使用每个角色的表演风格来指导其在 startFrame、endFrame 和 motionScript 中的表情、姿势和手势。若表演风格里带有「声音：」片段，那是该角色的固定音色档案——对白语气、语速、口头禅一律照它写，同一角色跨镜头不得换说法。` : ""}
 
 ## 硬约束速查（写镜头列表时逐条自检）

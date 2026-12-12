@@ -105,7 +105,13 @@
     "propsQueued": "道具抽出をキューしました",
     "propImagesQueued": "道具参照図 {count} 件をキューしました",
     "propsExtractHint": "ショット間で同一に保つべき小物を抽出",
-    "propsImageHint": "各道具の正面/側面/背面シートを生成"
+    "propsImageHint": "各道具の正面/側面/背面シートを生成",
+    "extractScenes": "シーンを抽出",
+    "batchSceneImages": "シーン母図を一括生成",
+    "scenesQueued": "シーン抽出をキューしました",
+    "sceneImagesQueued": "シーン母図 {count} 件をキューしました",
+    "scenesExtractHint": "場所を抽出し、同じ場所のすべてのショットが1枚の母図を共有します",
+    "scenesImageHint": "各シーンの確立ショットを母図として生成"
   },
   "character": {
     "name": "キャラクター名",

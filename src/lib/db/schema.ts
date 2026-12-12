@@ -113,12 +113,32 @@ export const scenes = sqliteTable("scenes", {
   projectId: text("project_id")
     .notNull()
     .references(() => projects.id, { onDelete: "cascade" }),
+  /** Scene name, e.g. "破庙·大殿". Also the asset directory name. */
   title: text("title").notNull().default(""),
+  aliases: text("aliases", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** interior / exterior / nature */
+  sceneType: text("scene_type").notNull().default("interior"),
+  /** Derived scenes point at the base scene they inherit from. */
+  baseSceneId: text("base_scene_id"),
+  /** State label of a derived scene ("雪后" "战后"). */
+  variantId: text("variant_id").notNull().default(""),
+  /** Time of day baked into the reference plate (清晨 / 正午 / 黄昏 / 夜晚). */
+  timeOfDay: text("time_of_day").notNull().default(""),
+  /** Environment prompt used to render the master plate. */
+  environmentPrompt: text("environment_prompt").notNull().default(""),
+  /** Delta against the base scene for a derived scene. */
+  variantPrompt: text("variant_prompt").notNull().default(""),
   description: text("description").default(""),
   lighting: text("lighting").default(""),
   colorPalette: text("color_palette").default(""),
+  /** The master plate every shot of this scene reuses. */
+  referenceImage: text("reference_image"),
+  notes: text("notes").default(""),
   sequence: integer("sequence").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
     .notNull()
     .$defaultFn(() => new Date()),
 });
@@ -430,6 +450,8 @@ export const tasks = sqliteTable("tasks", {
       "character_image",
       "prop_extract",
       "prop_image",
+      "scene_extract",
+      "scene_image",
       "keyframe_prompt_generate",
       "shot_split",
       "frame_generate",

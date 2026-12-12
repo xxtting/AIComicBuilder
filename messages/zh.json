@@ -106,7 +106,13 @@
     "propsQueued": "道具提取已排队，完成后出现在道具列表",
     "propImagesQueued": "已排队 {count} 个道具参考图",
     "propsExtractHint": "从剧本里提取需要跨镜头保持一致的道具",
-    "propsImageHint": "为每个道具生成正/侧/背三视图参考图"
+    "propsImageHint": "为每个道具生成正/侧/背三视图参考图",
+    "extractScenes": "提取场景",
+    "batchSceneImages": "批量生成场景母图",
+    "scenesQueued": "场景提取已排队，完成后每个场景会生成一张母图",
+    "sceneImagesQueued": "已排队 {count} 个场景母图",
+    "scenesExtractHint": "从剧本里提取地点，同一地点的所有镜头共用一张母图",
+    "scenesImageHint": "为每个场景生成一张建立镜头母图，作为该场景所有镜头的参考图"
   },
   "character": {
     "name": "角色名",
