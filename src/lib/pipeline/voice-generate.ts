@@ -92,7 +92,15 @@ export async function handleVoiceGenerate(task: Task) {
       ageRange: describeAge(row.characterDescription ?? ""),
       timbre: row.characterDescription?.slice(0, 40),
     };
-    const voice = pickVoiceForCharacter(profile, row.characterId);
+    // Persist the voice choice on the character: the same character must
+    // always speak with the same voice, even if the description changes.
+    const [characterRow] = await db
+      .select()
+      .from(characters)
+      .where(eq(characters.id, row.characterId));
+    const voice = characterRow?.voiceId
+      ? { ...pickVoiceForCharacter(profile, row.characterId), voiceId: characterRow.voiceId }
+      : pickVoiceForCharacter(profile, row.characterId);
     // The emotion tag the shot layer wrote drives speed and pitch.
     const emotionParams = emotionToVoiceParams(row.emotion);
     voice.speed = emotionParams.speed;
@@ -108,8 +116,23 @@ export async function handleVoiceGenerate(task: Task) {
       });
       await db
         .update(dialogues)
-        .set({ audioUrl: `audio/${payload.projectId}/${fileName}` })
+        .set({
+          audioUrl: `audio/${payload.projectId}/${fileName}`,
+          // The measured length is the truth: the subtitle and the audio
+          // placement use it instead of a ratio guess.
+          audioDuration: result.durationSeconds,
+        })
         .where(eq(dialogues.id, row.dialogueId));
+      if (characterRow && characterRow.voiceId !== voice.voiceId) {
+        await db
+          .update(characters)
+          .set({
+            voiceId: voice.voiceId,
+            voiceStyle: voice.voiceId,
+            voiceProvenance: `${voice.voiceId}:${profile.gender ?? ""}:${profile.ageRange ?? ""}`,
+          })
+          .where(eq(characters.id, row.characterId));
+      }
       generated++;
       console.log(
         `[VoiceGenerate] ${row.characterName}: ${result.durationSeconds.toFixed(2)}s ${voice.voiceId}`,

@@ -27,6 +27,8 @@ interface SubtitleEntry {
   dialogueCount: number;     // total dialogues in this shot
   startRatio?: number;       // 0-1, when dialogue starts relative to shot duration
   endRatio?: number;         // 0-1, when dialogue ends relative to shot duration
+  /** Measured length of the voice clip in seconds - the true subtitle span. */
+  audioDuration?: number;
 }
 
 interface AssembleParams {
@@ -131,6 +133,11 @@ function computeSubtitleCues(
       startTime = shotStart + segmentDur * sub.dialogueSequence;
       endTime = startTime + segmentDur;
     }
+    // The measured audio length is the truth: keep the subtitle on screen
+    // exactly as long as the line is spoken.
+    if (sub.audioDuration !== undefined && sub.audioDuration > 0) {
+      endTime = startTime + sub.audioDuration;
+    }
 
     cues.push({ start: startTime, end: endTime, text: sub.text });
   }
@@ -199,6 +206,9 @@ function generateSrtFile(
       // Use explicit timing ratios from DB
       startTime = shotStart + shotDur * sub.startRatio;
       endTime = shotStart + shotDur * sub.endRatio;
+      if (sub.audioDuration !== undefined && sub.audioDuration > 0) {
+        endTime = startTime + sub.audioDuration;
+      }
     } else {
       // Auto-distribute: divide shot duration equally among dialogues
       const segmentDur = shotDur / sub.dialogueCount;

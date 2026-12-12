@@ -414,6 +414,13 @@
       "when": 1779045600000,
       "tag": "0058_extend_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1779132000000,
+      "tag": "0059_add_voice_profile",
+      "breakpoints": true
     }
   ]
 }

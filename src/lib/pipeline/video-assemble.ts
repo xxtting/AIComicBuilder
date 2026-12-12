@@ -53,6 +53,8 @@ export async function handleVideoAssemble(task: Task) {
     shotSequence: number;
     dialogueSequence: number;
     dialogueCount: number;
+    /** Measured length of the voice clip in seconds. */
+    audioDuration?: number;
     startRatio?: number;
     endRatio?: number;
   }[] = [];
@@ -78,6 +80,7 @@ export async function handleVideoAssemble(task: Task) {
         startRatio: dialogues.startRatio,
         endRatio: dialogues.endRatio,
         audioUrl: dialogues.audioUrl,
+        audioDuration: dialogues.audioDuration,
       })
       .from(dialogues)
       .innerJoin(characters, eq(dialogues.characterId, characters.id))
@@ -99,6 +102,7 @@ export async function handleVideoAssemble(task: Task) {
         dialogueCount: count,
         startRatio: sr,
         endRatio: er,
+        audioDuration: d.audioDuration ?? undefined,
       });
       if (d.audioUrl) {
         const audioPath = path.resolve(uploadDir, d.audioUrl);

@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { real, sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -72,6 +72,12 @@ export const characters = sqliteTable("characters", {
   referenceImageHistory: text("reference_image_history").default("[]"),
   scope: text("scope", { enum: ["main", "guest"] }).notNull().default("main"),
   performanceStyle: text("performance_style").default(""),
+  /** The TTS voice id bound to this character (persisted, not recomputed). */
+  voiceId: text("voice_id"),
+  /** Human-readable voice style (timbre / age band / language). */
+  voiceStyle: text("voice_style"),
+  /** Hash of the voice profile - lets the UI detect a changed voice. */
+  voiceProvenance: text("voice_provenance"),
   heightCm: integer("height_cm").default(0),
   bodyType: text("body_type").default("average"),
   isStale: integer("is_stale").notNull().default(0),
@@ -304,6 +310,8 @@ export const dialogues = sqliteTable("dialogues", {
   emotion: text("emotion").default(""),
   /** Performance direction (低声 / 语速偏快 / 尾音发颤 …) — goes to the video prompt. */
   delivery: text("delivery").default(""),
+  /** Real length of the generated audio in seconds - the subtitle uses it. */
+  audioDuration: real("audio_duration"),
   sequence: integer("sequence").notNull().default(0),
   startRatio: text("start_ratio").default("0"),
   endRatio: text("end_ratio").default("1"),
