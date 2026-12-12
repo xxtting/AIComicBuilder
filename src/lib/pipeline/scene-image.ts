@@ -54,10 +54,21 @@ export async function generateSceneMaster(params: {
     timeOfDay: scene.timeOfDay,
   });
 
+  // A derived scene (variant / time plate) keeps the base scene's master as
+  // a reference image, so the variant still reads as the same location.
+  const referenceImages: string[] = [];
+  if (base?.referenceImage) referenceImages.push(base.referenceImage);
+
   const imagePath = await ai.generateImage(prompt, {
     size: "2560x1440",
     aspectRatio: "16:9",
     quality: "hd",
+    ...(referenceImages.length > 0
+      ? {
+          referenceImages,
+          referenceLabels: [`基础场景母图·${base?.title ?? ""}`],
+        }
+      : {}),
   });
 
   await db
