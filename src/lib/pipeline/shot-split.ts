@@ -279,17 +279,33 @@ export async function handleShotSplit(task: Task) {
     let globalSequence = 1;
     for (let sceneIdx = 0; sceneIdx < parsed.length; sceneIdx++) {
       const scene = parsed[sceneIdx] as Record<string, unknown>;
-      const sceneId = genId();
-      await db.insert(scenes).values({
-        id: sceneId,
-        episodeId: payload.episodeId || "",
-        projectId: payload.projectId,
-        title: (scene.sceneTitle as string) || "",
-        description: (scene.sceneDescription as string) || "",
-        lighting: (scene.lighting as string) || "",
-        colorPalette: (scene.colorPalette as string) || "",
-        sequence: sceneIdx + 1,
-      });
+      const sceneTitle = (scene.sceneTitle as string) || "";
+      // Reuse the tracked scene when the split names it. Creating a fresh row
+      // here would give the shot a scene without a master plate, so the
+      // location would drift again in every shot of that scene.
+      const tracked = sceneRows.find(
+        (sc) =>
+          sc.title === sceneTitle ||
+          safeParseAliases(sc.aliases).includes(sceneTitle),
+      );
+      let sceneId = tracked?.id;
+      if (!sceneId) {
+        sceneId = genId();
+        await db.insert(scenes).values({
+          id: sceneId,
+          episodeId: payload.episodeId || "",
+          projectId: payload.projectId,
+          title: sceneTitle,
+          description: (scene.sceneDescription as string) || "",
+          lighting: (scene.lighting as string) || "",
+          colorPalette: (scene.colorPalette as string) || "",
+          sequence: sceneIdx + 1,
+        });
+      } else {
+        console.log(
+          `[ShotSplit] scene "${sceneTitle}" → reusing tracked scene ${sceneId}`,
+        );
+      }
 
       const sceneShots = (scene.shots as Array<Record<string, unknown>>) || [];
       for (const shotData of sceneShots) {

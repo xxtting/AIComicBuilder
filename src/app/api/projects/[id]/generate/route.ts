@@ -1398,6 +1398,19 @@ async function handleShotSplitStream(
   // this block the LLM treats enemies as bystanders (e.g. "如来佛祖" gets
   // rendered as a Buddha statue in the background instead of an active
   // combatant against 孙悟空).
+  // The tracked props (道具) and scenes (场景) of this project.
+  //
+  // The split prompt can only reference names it was given. Without these
+  // lists the model had nothing to pick from, so every shot came back with
+  // an empty "props" array and no scene — the reference sheets were built
+  // but never reached the renderer.
+  const [trackedPropRows, trackedSceneRows] = await Promise.all([
+    db.select({ name: props.name }).from(props).where(eq(props.projectId, projectId)),
+    db.select({ title: scenes.title }).from(scenes).where(eq(scenes.projectId, projectId)),
+  ]);
+  const trackedPropNames = trackedPropRows.map((p) => p.name);
+  const trackedSceneNames = trackedSceneRows.map((s) => s.title);
+
   const shotRelations = await db
     .select()
     .from(characterRelations)
@@ -1475,7 +1488,15 @@ async function handleShotSplitStream(
     sceneChunks,
     getBatchConcurrencyLimit(),
     async (chunk, idx) => {
-      let prompt = buildShotSplitPrompt(chunk, characterDescriptions, characterVisualHints, undefined, characterPerformanceStyles.length > 0 ? characterPerformanceStyles : undefined);
+      let prompt = buildShotSplitPrompt(
+        chunk,
+        characterDescriptions,
+        characterVisualHints,
+        undefined,
+        characterPerformanceStyles.length > 0 ? characterPerformanceStyles : undefined,
+        trackedPropNames.length > 0 ? trackedPropNames : undefined,
+        trackedSceneNames.length > 0 ? trackedSceneNames : undefined,
+      );
 
       // Inject character relations (drives on-screen interaction framing)
       if (relationsText) prompt += relationsText;
