@@ -4,7 +4,7 @@ import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
 import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
-import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks } from "@/lib/db/schema";
+import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks, props } from "@/lib/db/schema";
 import {
   matchDialogueCharacter,
   layoutDialogueRatios,
@@ -260,6 +260,18 @@ export async function POST(
 
   if (action === "character_extract") {
     return handleCharacterExtract(projectId, userId, modelConfig, episodeId);
+  }
+
+  if (action === "prop_extract") {
+    return handlePropExtract(projectId, userId, payload, modelConfig, episodeId);
+  }
+
+  if (action === "prop_image") {
+    return handlePropImage(projectId, userId, payload, modelConfig);
+  }
+
+  if (action === "batch_prop_image") {
+    return handleBatchPropImage(projectId, userId, payload, modelConfig);
   }
 
   if (action === "single_character_image") {
@@ -890,6 +902,83 @@ async function handleCharacterExtract(
   );
 
   return NextResponse.json({ characters: extracted });
+}
+
+
+// --- props (道具) -----------------------------------------------------------
+
+/**
+ * Extract the tracked props of an episode and queue the reference-sheet
+ * renders for the ones that do not have one yet.
+ */
+async function handlePropExtract(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+  episodeId?: string,
+) {
+  const task = await enqueueTask({
+    type: "prop_extract",
+    projectId,
+    priority: 6,
+    payload: { projectId, episodeId, userId },
+  });
+  console.log(`[PropExtract] Queued prop_extract task ${task.id}`);
+  return NextResponse.json({ mode: "async", taskId: task.id }, { status: 202 });
+}
+
+/** Render the three-view reference sheet for one prop. */
+async function handlePropImage(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+) {
+  const propId = payload?.propId as string;
+  if (!propId) {
+    return NextResponse.json({ error: "No propId provided" }, { status: 400 });
+  }
+  const task = await enqueueTask({
+    type: "prop_image",
+    projectId,
+    priority: 5,
+    payload: { propId, projectId, userId },
+  });
+  console.log(`[PropImage] Queued prop_image task ${task.id}`);
+  return NextResponse.json({ mode: "async", taskId: task.id }, { status: 202 });
+}
+
+/** Render the reference sheets of every prop that still misses one. */
+async function handleBatchPropImage(
+  projectId: string,
+  userId: string,
+  payload?: Record<string, unknown>,
+  modelConfig?: ModelConfig,
+) {
+  const propRows = await db
+    .select()
+    .from(props)
+    .where(eq(props.projectId, projectId));
+  const missing = propRows.filter((p) => !p.referenceImage);
+  if (!missing.length) {
+    return NextResponse.json({ mode: "async", queued: 0, total: propRows.length });
+  }
+  const taskIds: string[] = [];
+  for (const prop of missing) {
+    const task = await enqueueTask({
+      type: "prop_image",
+      projectId,
+      priority: 5,
+      payload: { propId: prop.id, projectId, userId },
+    });
+    taskIds.push(task.id);
+  }
+  console.log(`[PropImage] Queued ${taskIds.length} prop_image tasks`);
+  return NextResponse.json(
+    { mode: "async", taskIds, queued: taskIds.length, total: propRows.length },
+    { status: 202 },
+  );
 }
 
 // --- single_character_image: generate turnaround image for one character ---

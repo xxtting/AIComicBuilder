@@ -100,7 +100,13 @@
     "prevEpisodeNoFrames": "上一集尚未生成帧，无法续接",
     "generateVoice": "生成配音",
     "generateVoiceHint": "为每句对白生成配音，合成视频时会自动铺到对应时间点",
-    "voiceDone": "配音完成：新增 {generated} 句，已有 {skipped} 句"
+    "voiceDone": "配音完成：新增 {generated} 句，已有 {skipped} 句",
+    "extractProps": "提取道具",
+    "batchPropImages": "批量生成道具参考图",
+    "propsQueued": "道具提取已排队，完成后出现在道具列表",
+    "propImagesQueued": "已排队 {count} 个道具参考图",
+    "propsExtractHint": "从剧本里提取需要跨镜头保持一致的道具",
+    "propsImageHint": "为每个道具生成正/侧/背三视图参考图"
   },
   "character": {
     "name": "角色名",

@@ -99,7 +99,13 @@
     "prevEpisodeNoFrames": "이전 회차에 생성된 프레임이 없습니다",
     "generateVoice": "음성 생성",
     "generateVoiceHint": "모든 대사에 음성을 합성하고, 합칠 때 타임라인에 배치됩니다",
-    "voiceDone": "음성 완료: 신규 {generated}개, 기존 {skipped}개"
+    "voiceDone": "음성 완료: 신규 {generated}개, 기존 {skipped}개",
+    "extractProps": "소품 추출",
+    "batchPropImages": "소품 참조 이미지 일괄 생성",
+    "propsQueued": "소품 추출 대기 중",
+    "propImagesQueued": "소품 참조 이미지 {count}개 대기 중",
+    "propsExtractHint": "샷마다 동일하게 유지해야 할 물건 추출",
+    "propsImageHint": "각 소품의 정면/측면/背面 시트 생성"
   },
   "character": {
     "name": "캐릭터 이름",

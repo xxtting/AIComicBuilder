@@ -59,6 +59,7 @@ export default function EpisodeStoryboardPage() {
   const [generatingFrames, setGeneratingFrames] = useState(false);
   const [generatingVideos, setGeneratingVideos] = useState(false);
   const [generatingVoice, setGeneratingVoice] = useState(false);
+  const [extractingProps, setExtractingProps] = useState(false);
   const [generatingSceneFrames, setGeneratingSceneFrames] = useState(false);
   const [generatingRefImages, setGeneratingRefImages] = useState(false);
   const [generatingVideoPrompts, setGeneratingVideoPrompts] = useState(false);
@@ -306,6 +307,56 @@ export default function EpisodeStoryboardPage() {
     setBatchProgress(null);
   }
 
+
+  // Props (道具): extract the tracked objects, then render their reference
+  // sheets. The sheets are what keeps a sword looking like the same sword
+  // in every shot.
+  async function handleExtractProps() {
+    if (!project) return;
+    setExtractingProps(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "prop_extract",
+          episodeId: useProjectStore.getState().currentEpisodeId,
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(t("project.propsQueued"));
+      }
+    } catch (err) {
+      console.error("Prop extract error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setExtractingProps(false);
+  }
+
+  async function handleBatchPropImages() {
+    if (!project) return;
+    setExtractingProps(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "batch_prop_image" }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(t("project.propImagesQueued", { count: data?.queued ?? 0 }));
+      }
+    } catch (err) {
+      console.error("Prop image error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setExtractingProps(false);
+  }
 
   async function handleGenerateVoice() {
     if (!project) return;
@@ -1104,6 +1155,41 @@ export default function EpisodeStoryboardPage() {
                 </Button>
               </>
             )}
+          </div>
+
+          {/* Props (道具) */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="w-4 h-4 flex-shrink-0 flex items-center justify-center rounded-full bg-[--surface] text-[10px] font-bold text-[--text-muted]">
+              道具
+            </span>
+            <Button
+              onClick={handleExtractProps}
+              disabled={anyGenerating || totalShots === 0}
+              variant="outline"
+              size="sm"
+              title={t("project.propsExtractHint")}
+            >
+              {extractingProps ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {t("project.extractProps")}
+            </Button>
+            <Button
+              onClick={handleBatchPropImages}
+              disabled={anyGenerating || totalShots === 0}
+              variant="outline"
+              size="sm"
+              title={t("project.propsImageHint")}
+            >
+              {extractingProps ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+              {t("project.batchPropImages")}
+            </Button>
           </div>
 
           {/* Row 3: Video prompts */}
