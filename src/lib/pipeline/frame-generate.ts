@@ -354,12 +354,27 @@ export async function handleFrameGenerate(task: Task) {
   // the props - but every extra reference image costs render time, so the
   // budget is shared.
   const sceneHasRef = !!shotScene?.referenceImage;
-  const propBudget = Math.min(propsWithRefs.length, 2);
-  const sceneBudget = sceneHasRef ? 1 : 0;
-  const charBudget = Math.max(0, maxRefs - propBudget - sceneBudget);
+  // Reference budget (maxRefs is small - 3 by default, because every extra
+  // reference image costs a lot of render time on this box).
+  //
+  // Priority: character identity > environment > props. A shot with two props
+  // and a scene used to eat the whole budget and lose the character sheet
+  // entirely - the face then drifted between shots, which is exactly what the
+  // reference sheet is there to prevent.
+  const charSlots = relevantChars.length > 0 ? 1 : 0;
+  const sceneSlots = sceneHasRef ? 1 : 0;
+  const propSlots = Math.max(
+    0,
+    Math.min(propsWithRefs.length, maxRefs - charSlots - sceneSlots),
+  );
+  // Room that the props did not use goes back to the characters.
+  const charBudget = Math.min(
+    relevantChars.length,
+    charSlots + Math.max(0, maxRefs - charSlots - sceneSlots - propSlots),
+  );
   const usedRefs = relevantChars.slice(0, charBudget);
-  const usedProps = propsWithRefs.slice(0, propBudget);
-  const usedScene = sceneBudget ? shotScene : undefined;
+  const usedProps = propsWithRefs.slice(0, propSlots);
+  const usedScene = sceneSlots ? shotScene : undefined;
 
   // A four-view sheet reads as "four people" to the image model, which
   // fights with shots that also contain several people. Feed the front view
@@ -415,8 +430,11 @@ export async function handleFrameGenerate(task: Task) {
       ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),
       ...propRefImages,
     ],
+    // Labels must line up 1:1 with the images. Using the untruncated
+    // character list here shifted every label once the budget cut a
+    // character, so the model was told a prop image was a person.
     referenceLabels: [
-      ...relevantChars.map((c) => c.name),
+      ...usedRefs.map((c) => c.name),
       ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
       ...usedProps.map((p) => `道具·${p.name}`),
     ],
@@ -457,7 +475,12 @@ export async function handleFrameGenerate(task: Task) {
     ],
     referenceLabels: [
       "首帧/First Frame",
-      ...relevantChars.map((c) => c.name),
+      ...usedRefs
+        .slice(
+          0,
+          Math.max(0, maxRefs - 1 - usedProps.length - (usedScene ? 1 : 0)),
+        )
+        .map((c) => c.name),
       ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
       ...usedProps.map((p) => `道具·${p.name}`),
     ],
