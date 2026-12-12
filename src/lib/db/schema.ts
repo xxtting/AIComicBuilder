@@ -123,6 +123,65 @@ export const scenes = sqliteTable("scenes", {
     .$defaultFn(() => new Date()),
 });
 
+
+/**
+ * A tracked prop (道具) — an object that must look the same in every shot
+ * it appears in. Modelled after dramaclaw's global props table, plus the
+ * per-shot state link that dramaclaw lacks.
+ */
+export const props = sqliteTable("props", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  episodeId: text("episode_id").references(() => episodes.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  aliases: text("aliases", { mode: "json" }).$type<string[]>().notNull().default([]),
+  propType: text("prop_type", {
+    enum: ["object", "weapon", "accessory", "artifact", "document", "furniture"],
+  })
+    .notNull()
+    .default("object"),
+  /** Drawable appearance: shape, material, colour, recognisable details. */
+  visualPrompt: text("visual_prompt").notNull().default(""),
+  /** Narrative role (what it is used for in the story). */
+  description: text("description").notNull().default(""),
+  ownerCharacterId: text("owner_character_id"),
+  /** Three-view reference sheet (front / side / back). */
+  referenceImage: text("reference_image"),
+  /** Marker colour used in the sketch stage (identification only). */
+  markerColor: text("marker_color").notNull().default(""),
+  scope: text("scope", { enum: ["global", "episode"] })
+    .notNull()
+    .default("episode"),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** Which props appear in a shot, and in what state. */
+export const shotProps = sqliteTable("shot_props", {
+  id: text("id").primaryKey(),
+  shotId: text("shot_id")
+    .notNull()
+    .references(() => shots.id, { onDelete: "cascade" }),
+  episodeId: text("episode_id").references(() => episodes.id, { onDelete: "cascade" }),
+  propId: text("prop_id")
+    .notNull()
+    .references(() => props.id, { onDelete: "cascade" }),
+  /** Kept verbatim so [[prop]] markers stay traceable. */
+  propName: text("prop_name").notNull(),
+  /** The state of the prop in this shot ("剑身断裂", "完好"). */
+  state: text("state").notNull().default(""),
+  stateDescription: text("state_description").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 /**
  * Unified per-shot asset table.
  * One row = one generated artifact (image prompt+file, or video file) bound
@@ -369,6 +428,8 @@ export const tasks = sqliteTable("tasks", {
       "script_parse",
       "character_extract",
       "character_image",
+      "prop_extract",
+      "prop_image",
       "keyframe_prompt_generate",
       "shot_split",
       "frame_generate",

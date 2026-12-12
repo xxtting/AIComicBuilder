@@ -17,6 +17,8 @@ export function registerPipelineHandlers() {
     script_parse: async (task) => (await import("./script-parse")).handleScriptParse(task),
     character_extract: async (task) => (await import("./character-extract")).handleCharacterExtract(task),
     character_image: async (task) => (await import("./character-image")).handleCharacterImage(task),
+    prop_extract: async (task) => (await import("./prop-extract")).handlePropExtract(task),
+    prop_image: async (task) => (await import("./prop-image")).handlePropImage(task),
     keyframe_prompt_generate: async (task) => (await import("./keyframe-prompts")).handleKeyframePromptGenerate(task),
     shot_split: async (task) => (await import("./shot-split")).handleShotSplit(task),
     frame_generate: async (task) => (await import("./frame-generate")).handleFrameGenerate(task),

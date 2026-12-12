@@ -31,6 +31,7 @@ import {
 } from "@/lib/ai/prompts/frame-generate";
 import { resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { eq, and, lt, desc } from "drizzle-orm";
+import { props as propTable, shotProps } from "@/lib/db/schema";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset-utils";
 
@@ -41,14 +42,55 @@ import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset
  * character, <image2> the second and so on. Without this map the model has
  * no way to know which face belongs to which name.
  */
-function buildReferenceMap(chars: Array<{ id: string; name: string }>): string {
-  const lines = chars.map((c, i) => `<image${i + 1}> = ${c.name}`);
-  return [
+function buildReferenceMap(
+  chars: Array<{ id: string; name: string }>,
+  props: Array<{ id: string; name: string }> = [],
+): string {
+  const lines = chars.map((c, i) => `<image${i + 1}> = 角色 ${c.name}`);
+  const propLines = props.map(
+    (p, i) => `<image${chars.length + i + 1}> = 道具 ${p.name}（同一件物品的正/侧/背三视图）`,
+  );
+  const out = ["", "=== 参考图对应关系 ===", ...lines, ...propLines];
+  if (chars.length) {
+    out.push(
+      `（画面中出现的${chars.map((c) => c.name).join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
+    );
+  }
+  if (props.length) {
+    out.push(
+      `（画面中的${props.map((p) => p.name).join("、")}必须与对应参考图保持同一造型、同一材质、同一磨损与细节，不得替换成另一个同类物品）`,
+    );
+  }
+  return out.join("\n");
+}
+
+/**
+ * The prop identity lock, ported from dramaclaw's prompt_builder.
+ *
+ * A prop reference locks the object identity; the shot wording may add
+ * temporary state (a broken sword), but the object stays the same object.
+ */
+function buildPropIdentityLock(
+  props: Array<{ name: string; visualPrompt?: string; state?: string }>,
+): string {
+  if (!props.length) return "";
+  const lines = [
     "",
-    "=== 参考图对应关系 ===",
-    ...lines,
-    `（画面中出现的${chars.map((c) => c.name).join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
-  ].join("\n");
+    "=== 道具（PROP IDENTITY LOCK）===",
+    "- 道具参考图锁定的是这个物品的身份：轮廓、比例、材质、表面磨损与关键细节",
+    "- 镜头文字可以叠加临时状态，但不得把这个基准物品替换成另一个通用同类物",
+    "- 使用道具参考图保持同一个物体身份，而不是一个相似的通用物件",
+    "- 不要重新设计、简化或替换成另一个物品",
+  ];
+  for (const p of props) {
+    lines.push(`- 道具「${p.name}」：${p.visualPrompt || "按参考图为准"}`);
+    if (p.state) {
+      lines.push(
+        `- 道具「${p.name}」在本镜头的状态：${p.state}。状态只能叠加在基准造型之上，必须保留参考图的材质、配色、纹样与整体比例`,
+      );
+    }
+  }
+  return lines.join("\n");
 }
 
 export async function handleFrameGenerate(task: Task) {
@@ -227,7 +269,34 @@ export async function handleFrameGenerate(task: Task) {
   //
   // Set COMFYUI_MAX_REFS=0 to disable the cap.
   const maxRefs = resolveMaxRefs();
-  const usedRefs = relevantChars.slice(0, maxRefs);
+
+  // Props (道具) that appear in this shot. Their reference sheets are
+  // visual anchors just like the character sheets - they share the same
+  // budget, because every extra reference image costs render time.
+  const shotPropRows = await db
+    .select()
+    .from(shotProps)
+    .where(eq(shotProps.shotId, payload.shotId));
+  const propRows = await db
+    .select()
+    .from(propTable)
+    .where(eq(propTable.projectId, payload.projectId));
+  const shotPropList = shotPropRows
+    .map((row) => {
+      const prop = propRows.find((p) => p.id === row.propId);
+      return prop
+        ? { id: prop.id, name: prop.name, visualPrompt: prop.visualPrompt, state: row.state }
+        : null;
+    })
+    .filter((p): p is { id: string; name: string; visualPrompt: string; state: string } => !!p);
+  const propsWithRefs = shotPropList.filter((p) =>
+    !!propRows.find((r) => r.id === p.id)?.referenceImage,
+  );
+
+  // Characters first (identity matters most), props take the remainder.
+  const charBudget = Math.max(0, maxRefs - Math.min(propsWithRefs.length, 2));
+  const usedRefs = relevantChars.slice(0, charBudget);
+  const usedProps = propsWithRefs.slice(0, Math.min(propsWithRefs.length, 2));
 
   // A four-view sheet reads as "four people" to the image model, which
   // fights with shots that also contain several people. Feed the front view
@@ -236,6 +305,10 @@ export async function handleFrameGenerate(task: Task) {
     usedRefs.map((c) => prepareCharacterReference(c.referenceImage as string)),
   );
   const charRefImages = preparedRefs;
+  const propRefImages = usedProps.map((p) => {
+    const row = propRows.find((r) => r.id === p.id);
+    return row?.referenceImage as string;
+  });
 
   // Deterministic seed per shot + reference set: a re-run of the same shot
   // reproduces the same frame instead of resampling.
@@ -261,14 +334,18 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
-  if (usedRefs.length > 0) {
-    firstFramePrompt += buildReferenceMap(usedRefs);
+  firstFramePrompt += buildPropIdentityLock(shotPropList);
+  if (usedRefs.length > 0 || usedProps.length > 0) {
+    firstFramePrompt += buildReferenceMap(usedRefs, usedProps);
   }
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
     ...imageOpts,
     quality: "hd",
-    referenceImages: charRefImages,
-    referenceLabels: relevantChars.map((c) => c.name),
+    referenceImages: [...charRefImages, ...propRefImages],
+    referenceLabels: [
+      ...relevantChars.map((c) => c.name),
+      ...usedProps.map((p) => `道具·${p.name}`),
+    ],
     seed: frameSeed,
   });
 
@@ -281,15 +358,24 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
-  if (usedRefs.length > 0) {
-    lastFramePrompt += buildReferenceMap(usedRefs);
+  lastFramePrompt += buildPropIdentityLock(shotPropList);
+  if (usedRefs.length > 0 || usedProps.length > 0) {
+    lastFramePrompt += buildReferenceMap(usedRefs, usedProps);
   }
   const lastFramePath = await ai.generateImage(lastFramePrompt, {
     ...imageOpts,
     quality: "hd",
     // Keep the total number of references the same for both frames.
-    referenceImages: [firstFramePath, ...charRefImages.slice(0, Math.max(0, maxRefs - 1))],
-    referenceLabels: ["首帧/First Frame", ...relevantChars.map((c) => c.name)],
+    referenceImages: [
+      firstFramePath,
+      ...charRefImages.slice(0, Math.max(0, maxRefs - 1 - usedProps.length)),
+      ...propRefImages.slice(0, Math.max(0, maxRefs - 1)),
+    ],
+    referenceLabels: [
+      "首帧/First Frame",
+      ...relevantChars.map((c) => c.name),
+      ...usedProps.map((p) => `道具·${p.name}`),
+    ],
     seed: frameSeed + 1,
   });
 

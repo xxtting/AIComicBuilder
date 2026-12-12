@@ -51,6 +51,8 @@ export function buildShotSplitSystem(maxDuration: number): string {
         "soundDesign": "环境声：贯穿全镜的底噪；音效：有可见原因的具体音源",
         "musicCue": "该镜头的音乐指示",
         "characters": ["出现在该镜头中的准确角色名"],
+        "props": ["出现在该镜头中的具名道具（逐字来自道具清单）"],
+        "propStates": [{"prop": "道具名", "state": "该道具在本镜头的状态", "stateDescription": "状态的一句视觉描述"}],
         "transitionIn": "cut",
         "transitionOut": "cut",
         "referenceImagePrompts": ["参考图 1 的生成描述", "参考图 2 的描述"]
@@ -63,6 +65,17 @@ export function buildShotSplitSystem(maxDuration: number): string {
 - 出现在该镜头中的准确角色名称数组（来自提供的角色列表）
 - 包括画面中可见的角色，即使他们没有台词
 - 必须与角色列表中提供的角色名完全一致
+
+=== props（道具）===
+- 只有物理出场、被拿着、被操作、被观看的具名道具才写进 props
+- props 里的名字必须逐字来自下方【本集道具清单】，不得改写或同义替换
+- 道具的状态、摆放关系、谁在拿它，写进首帧/尾帧的画面描述里
+- 如果清单里没有这个道具，就不要凭空编造
+
+=== propStates（道具状态）===
+- 只有当道具在本镜头与之前不同时（折断、破碎、染血、烧焦、打开）才写 propStates
+- state 写状态名（完好 / 折断 / 染血），stateDescription 写一句视觉描述
+- 状态是叠加在基准造型之上的，不得把基准物品换成另一个同类物
 
 === referenceImagePrompts（用于参考图生成模式）===
 - 包含 1-4 个图像生成提示的数组，描述该镜头所需的参考图
@@ -252,8 +265,14 @@ export function buildShotSplitPrompt(
   characters: string,
   characterVisualHints?: Array<{ name: string; visualHint: string }>,
   colorPalette?: string,
-  characterPerformanceStyles?: Array<{ name: string; performanceStyle: string }>
+  characterPerformanceStyles?: Array<{ name: string; performanceStyle: string }>,
+  /** Names of the tracked props (道具) extracted for this project. */
+  propNames?: string[],
 ): string {
+  const propBlock = propNames?.length
+    ? `\n\n--- 本集道具清单（props 只能从这里选，名字逐字一致）---\n${propNames.map((n) => `- ${n}`).join("\n")}`
+    : "";
+
   const hintBlock = characterVisualHints?.length
     ? `\n--- 角色视觉标识（必须使用）---\n${characterVisualHints.map((c) => `${c.name}：${c.visualHint}`).join("\n")}\n--- 结束 ---\n\n关键要求：当角色出现在 videoScript、motionScript、startFrame 或 endFrame 中时，必须在角色名后用括号标注视觉标识，且必须完全使用上方提供的原文。示例：天枢真君（银发金瞳）。绝不自行编造替代描述——始终复用上方提供的准确标识文本。`
     : "";
@@ -267,7 +286,7 @@ ${screenplay}
 --- 角色参考描述 ---
 ${characters}
 --- 结束 ---
-${hintBlock}
+${hintBlock}${propBlock}
 重要：引用角色时使用其准确名称，确保 startFrame/endFrame 中的视觉描述与上方的角色参考一致。${characterPerformanceStyles?.length ? `\n\n--- 角色表演风格 ---\n${characterPerformanceStyles.map((c) => `${c.name}：${c.performanceStyle}`).join("\n")}\n--- 结束 ---\n\n使用每个角色的表演风格来指导其在 startFrame、endFrame 和 motionScript 中的表情、姿势和手势。若表演风格里带有「声音：」片段，那是该角色的固定音色档案——对白语气、语速、口头禅一律照它写，同一角色跨镜头不得换说法。` : ""}
 
 ## 硬约束速查（写镜头列表时逐条自检）

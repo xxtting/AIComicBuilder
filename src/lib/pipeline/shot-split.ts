@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { shots, dialogues, characters, characterRelations, scenes, projects, episodes } from "@/lib/db/schema";
+import { shots, dialogues, characters, characterRelations, scenes, projects, episodes, props as propTable, shotProps } from "@/lib/db/schema";
 import { resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { buildShotSplitPrompt } from "@/lib/ai/prompts/shot-split";
@@ -38,6 +38,18 @@ async function ensureNarratorCharacter(
     projectCharacters.push(created as unknown as { id: string; name: string });
   }
   return created ?? null;
+}
+
+
+/** Aliases are stored as a JSON array; tolerate a malformed value. */
+function safeParseAliases(value: string[] | string | null | undefined): string[] {
+  if (Array.isArray(value)) return value.map((v) => String(v));
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed.map((v) => String(v)) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function handleShotSplit(task: Task) {
@@ -110,7 +122,20 @@ export async function handleShotSplit(task: Task) {
     .filter(c => c.performanceStyle)
     .map(c => ({ name: c.name, performanceStyle: c.performanceStyle! }));
 
-  let userPrompt = buildShotSplitPrompt(payload.screenplay, characterDescriptions, undefined, colorPalette || undefined, performanceStyles.length > 0 ? performanceStyles : undefined) + relationsText;
+  const propRows = await db
+    .select()
+    .from(propTable)
+    .where(eq(propTable.projectId, payload.projectId));
+  const propNames = propRows.map((p) => p.name);
+
+  let userPrompt = buildShotSplitPrompt(
+    payload.screenplay,
+    characterDescriptions,
+    undefined,
+    colorPalette || undefined,
+    performanceStyles.length > 0 ? performanceStyles : undefined,
+    propNames.length > 0 ? propNames : undefined,
+  ) + relationsText;
 
   // Inject world setting
   if (project?.worldSetting) {
@@ -162,6 +187,33 @@ export async function handleShotSplit(task: Task) {
         sceneId: sceneId ?? null,
       })
       .returning();
+
+    // Record which props appear in this shot (and their state). The names
+    // come from the prop menu, so they map 1:1 onto the tracked props.
+    const shotPropNames = (shotData.props as string[]) || [];
+    const shotPropStates = (shotData.propStates as Array<{ prop: string; state?: string; stateDescription?: string }>) || [];
+    for (const rawName of shotPropNames) {
+      const propName = (rawName ?? "").trim();
+      if (!propName) continue;
+      const prop = propRows.find(
+        (p) => p.name === propName || (safeParseAliases(p.aliases).includes(propName)),
+      );
+      if (!prop) {
+        console.warn(`[ShotSplit] unknown prop referenced: ${propName}`);
+        continue;
+      }
+      const stateRow = shotPropStates.find((s) => (s.prop ?? "").trim() === propName);
+      await db.insert(shotProps).values({
+        id: genId(),
+        shotId,
+        episodeId: payload.episodeId ?? null,
+        propId: prop.id,
+        propName,
+        state: (stateRow?.state ?? "").trim(),
+        stateDescription: (stateRow?.stateDescription ?? "").trim(),
+        createdAt: new Date(),
+      });
+    }
 
     // Create dialogues for this shot
   const shotDialogues = (shotData.dialogues as Array<{ character: string; text: string; emotion?: string; delivery?: string }>) || [];
