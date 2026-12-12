@@ -64,9 +64,6 @@ export async function GET(
     : [];
   const shotIds = shotRows.map((s) => s.id);
 
-  const assetRows = shotIds.length
-    ? await db.select().from(shotAssets).where(eq(shotAssets.shotId, shotIds[0]))
-    : [];
   const allAssets = shotIds.length
     ? await Promise.all(
         shotIds.map((id) =>
@@ -77,22 +74,21 @@ export async function GET(
         ),
       )
     : [];
-  void assetRows;
 
-  const countType = (type: string) =>
-    allAssets.flat().filter((a) => a.type === type && !!a.fileUrl).length;
-
-  const dialogueRows = shotIds.length
-    ? await db
-        .select()
-        .from(dialogues)
-        .where(
-          and(
-            eq(dialogues.shotId, shotIds[0]),
-          ),
-        )
-    : [];
-  void dialogueRows;
+  /**
+   * Count the SHOTS that own an asset of this type, not the assets.
+   *
+   * A shot can hold several files of the same type (regenerations, both
+   * endpoints of a first/last frame pair), so counting rows reported
+   * "215/186 frames" and made the progress bar meaningless.
+   */
+  const countShotsWithType = (type: string) =>
+    new Set(
+      allAssets
+        .flat()
+        .filter((a) => a.type === type && !!a.fileUrl)
+        .map((a) => a.shotId),
+    ).size;
 
   const totalDialogues = await Promise.all(
     shotIds.map(async (id) => {
@@ -110,6 +106,11 @@ export async function GET(
         .where(eq(episodeCharacters.episodeId, episode.id))
     : [];
 
+  /** Characters of THIS episode that already have a reference sheet. */
+  const episodeCharactersWithImage = episodeCharLinks.filter((link) =>
+    characterRows.some((c) => c.id === link.characterId && !!c.referenceImage),
+  ).length;
+
   const stages = [
     {
       key: "script",
@@ -122,16 +123,18 @@ export async function GET(
     {
       key: "characters",
       label: "角色",
-      done: characterRows.filter((c) => !!c.referenceImage).length,
-      total: characterRows.length,
-      ready: characterRows.length > 0,
-      action: characterRows.some((c) => !c.referenceImage)
+      actionKey: "characters" as const,
+      done: episodeCharactersWithImage,
+      total: episodeCharLinks.length,
+      ready: episodeCharLinks.length > 0,
+      action: episodeCharactersWithImage < episodeCharLinks.length
         ? "角色 → 生成角色参考图"
         : null,
     },
     {
       key: "scenes",
       label: "场景",
+      actionKey: "scenes" as const,
       done: sceneRows.filter((s) => !!s.referenceImage).length,
       total: sceneRows.length,
       ready: sceneRows.length > 0,
@@ -142,6 +145,7 @@ export async function GET(
     {
       key: "props",
       label: "道具",
+      actionKey: "props" as const,
       done: propRows.filter((p) => !!p.referenceImage).length,
       total: propRows.length,
       ready: propRows.length > 0,
@@ -152,6 +156,7 @@ export async function GET(
     {
       key: "shots",
       label: "分镜",
+      actionKey: "storyboard" as const,
       done: shotRows.length,
       total: shotRows.length,
       ready: shotRows.length > 0,
@@ -160,28 +165,32 @@ export async function GET(
     {
       key: "frames",
       label: "首尾帧",
-      done: countType("first_frame"),
+      actionKey: "frames" as const,
+      done: countShotsWithType("first_frame"),
       total: shotRows.length,
       ready: shotRows.length > 0,
       action:
-        shotRows.length > 0 && countType("first_frame") < shotRows.length
+        shotRows.length > 0 && countShotsWithType("first_frame") < shotRows.length
           ? "分镜 → 批量生成首尾帧"
           : null,
     },
     {
       key: "videos",
       label: "视频",
-      done: countType("keyframe_video"),
+      actionKey: "videos" as const,
+      done: countShotsWithType("keyframe_video"),
       total: shotRows.length,
-      ready: countType("first_frame") > 0,
+      ready: countShotsWithType("first_frame") > 0,
       action:
-        countType("first_frame") > 0 && countType("keyframe_video") < shotRows.length
+        countShotsWithType("first_frame") > 0 &&
+        countShotsWithType("keyframe_video") < shotRows.length
           ? "分镜 → 批量生成视频"
           : null,
     },
     {
       key: "voice",
       label: "配音",
+      actionKey: "voice" as const,
       done: voiced,
       total: allDialogues.length,
       ready: allDialogues.length > 0,
@@ -193,17 +202,20 @@ export async function GET(
     {
       key: "film",
       label: "成片",
+      actionKey: "film" as const,
       done: episode?.finalVideoUrl ? 1 : 0,
       total: 1,
-      ready: countType("keyframe_video") > 0,
+      ready: countShotsWithType("keyframe_video") > 0,
       action:
-        countType("keyframe_video") > 0 && !episode?.finalVideoUrl
+        countShotsWithType("keyframe_video") > 0 && !episode?.finalVideoUrl
           ? "预览 → 合成视频"
           : null,
     },
   ];
 
-  const nextAction = stages.find((s) => s.action)?.action ?? null;
+  const nextStage = stages.find((s) => s.action) ?? null;
+  const nextAction = nextStage?.action ?? null;
+  const nextActionKey = nextStage?.actionKey ?? null;
 
   return NextResponse.json({
     projectId,
@@ -212,6 +224,7 @@ export async function GET(
     stageCount: stages.length,
     stages,
     nextAction,
+    nextActionKey,
     characterCount: characterRows.length,
     episodeCharacterCount: episodeCharLinks.length,
     finalVideoUrl: episode?.finalVideoUrl ?? null,

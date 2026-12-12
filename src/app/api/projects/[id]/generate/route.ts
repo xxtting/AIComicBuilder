@@ -97,7 +97,11 @@ async function getEpisodeCharacters(projectId: string, epId?: string | null) {
     if (linkedIds.length > 0) {
       return db.select().from(characters).where(inArray(characters.id, linkedIds.map((r) => r.characterId)));
     }
-    return [] as typeof characters.$inferSelect[];
+    // No links yet (the episode was created before the cast was linked, or
+    // the character extraction never ran for it): fall back to the project's
+    // cast instead of an empty list. An empty cast silently drops every
+    // character reference from the prompt.
+    return db.select().from(characters).where(eq(characters.projectId, projectId));
   }
   return db.select().from(characters).where(eq(characters.projectId, projectId));
 }
@@ -1135,18 +1139,8 @@ async function handleBatchCharacterImage(
     );
   }
 
-  let allCharacters: typeof characters.$inferSelect[];
-  if (episodeId) {
-    const linkedIds = await db
-      .select({ characterId: episodeCharacters.characterId })
-      .from(episodeCharacters)
-      .where(eq(episodeCharacters.episodeId, episodeId));
-    allCharacters = linkedIds.length > 0
-      ? await db.select().from(characters).where(inArray(characters.id, linkedIds.map((r) => r.characterId)))
-      : [];
-  } else {
-    allCharacters = await db.select().from(characters).where(eq(characters.projectId, projectId));
-  }
+  const allCharacters: typeof characters.$inferSelect[] =
+    await getEpisodeCharacters(projectId, episodeId);
 
   const needImages = allCharacters.filter((c) => !c.referenceImage);
   if (needImages.length === 0) {
@@ -1811,19 +1805,10 @@ async function handleBatchFrameGenerate(
     ? await getVersionedUploadDir(batchVersionId)
     : process.env.UPLOAD_DIR || "./uploads";
 
-  // Fetch only characters linked to this episode
-  let frameCharacters: typeof characters.$inferSelect[];
-  if (episodeId) {
-    const linkedIds = await db
-      .select({ characterId: episodeCharacters.characterId })
-      .from(episodeCharacters)
-      .where(eq(episodeCharacters.episodeId, episodeId));
-    frameCharacters = linkedIds.length > 0
-      ? await db.select().from(characters).where(inArray(characters.id, linkedIds.map((r) => r.characterId)))
-      : [];
-  } else {
-    frameCharacters = await db.select().from(characters).where(eq(characters.projectId, projectId));
-  }
+  // Characters linked to this episode (falls back to the project cast when
+  // the episode has no links yet).
+  const frameCharacters: typeof characters.$inferSelect[] =
+    await getEpisodeCharacters(projectId, episodeId);
 
   const characterDescriptions = frameCharacters
     .map((c) => `${c.name}: ${c.description}`)

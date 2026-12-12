@@ -18,6 +18,11 @@ import { ShotCard } from "@/components/editor/shot-card";
 import { Button } from "@/components/ui/button";
 import { useTranslations, useLocale } from "next-intl";
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useRouter, useParams } from "next/navigation";
+import {
+  PipelineStatus,
+  type PipelineActionKey,
+} from "@/components/editor/pipeline-status";
 import type { StoryboardVersion } from "@/stores/project-store";
 import { useModelGuard } from "@/hooks/use-model-guard";
 import {
@@ -84,7 +89,56 @@ export default function EpisodeStoryboardPage() {
   const [compareMode, setCompareMode] = useState(false);
   const [generatingRefPrompts, setGeneratingRefPrompts] = useState(false);
 
-  const currentEpisodeId = useProjectStore((s) => s.currentEpisodeId);
+  const router = useRouter();
+  const routeParams = useParams<{ id: string; episodeId: string }>();
+
+  /**
+   * The episode this page is about.
+   *
+   * The store's currentEpisodeId was always null here (nothing sets it
+   * before this page loads), so every generation action silently sent
+   * episodeId=null and the backend fell back to "all characters of the
+   * project" instead of this episode's cast. The URL already knows.
+   */
+  const activeEpisodeId = routeParams.episodeId ?? null;
+  const currentEpisodeId = activeEpisodeId;
+
+  /**
+   * The pipeline board names the next step; this dispatcher actually runs
+   * it, so "继续下一步" is one click instead of hunting for the button.
+   */
+  async function handlePipelineAction(key: PipelineActionKey) {
+    switch (key) {
+      case "characters":
+        router.push(
+          `/${locale}/project/${project!.id}/episodes/${currentEpisodeId}/characters`,
+        );
+        break;
+      case "scenes":
+        await handleBatchSceneImages();
+        break;
+      case "props":
+        await handleBatchPropImages();
+        break;
+      case "storyboard":
+        await handleGenerateShots();
+        break;
+      case "frames":
+        await handleBatchGenerateFrames();
+        break;
+      case "videos":
+        await handleBatchGenerateVideos();
+        break;
+      case "voice":
+        await handleGenerateVoice();
+        break;
+      case "film":
+        router.push(
+          `/${locale}/project/${project!.id}/episodes/${currentEpisodeId}/preview`,
+        );
+        break;
+    }
+  }
   const episodeStoreEpisodes = useEpisodeStore((s) => s.episodes);
   const fetchEpisodes = useEpisodeStore((s) => s.fetchEpisodes);
 
@@ -214,7 +268,7 @@ export default function EpisodeStoryboardPage() {
         body: JSON.stringify({
           action: "shot_split",
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
 
@@ -231,7 +285,7 @@ export default function EpisodeStoryboardPage() {
     }
 
     setGenerating(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setSelectedVersionId(null); // derived value will auto-select latest
   }
 
@@ -253,7 +307,7 @@ export default function EpisodeStoryboardPage() {
           action: "batch_frame_generate",
           payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = (await response.json()) as {
@@ -304,7 +358,7 @@ export default function EpisodeStoryboardPage() {
 
     setGeneratingFramesOverwrite(false);
     setGeneratingFrames(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setBatchProgress(null);
   }
 
@@ -320,7 +374,7 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "scene_extract",
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await res.json();
@@ -370,7 +424,7 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "prop_extract",
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await res.json();
@@ -417,7 +471,7 @@ export default function EpisodeStoryboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "voice_generate",
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await res.json();
@@ -436,7 +490,7 @@ export default function EpisodeStoryboardPage() {
       toast.error(t("common.generationFailed"));
     }
     setGeneratingVoice(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
   }
   async function handleBatchGenerateVideos(overwrite = false) {
     if (!project) return;
@@ -456,7 +510,7 @@ export default function EpisodeStoryboardPage() {
           action: "batch_video_generate",
           payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = (await response.json()) as {
@@ -506,7 +560,7 @@ export default function EpisodeStoryboardPage() {
 
     setGeneratingVideosOverwrite(false);
     setGeneratingVideos(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setBatchProgress(null);
   }
 
@@ -528,7 +582,7 @@ export default function EpisodeStoryboardPage() {
           action: "batch_scene_frame",
           payload: { overwrite, versionId: selectedVersionId, ratio: videoRatio },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await response.json() as { results: Array<{ shotId?: string; status: string }> };
@@ -550,7 +604,7 @@ export default function EpisodeStoryboardPage() {
 
     setSceneFramesOverwrite(false);
     setGeneratingSceneFrames(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setBatchProgress(null);
   }
 
@@ -566,7 +620,7 @@ export default function EpisodeStoryboardPage() {
           action: "generate_ref_prompts",
           payload: { versionId: selectedVersionId },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       if (!resp.ok) throw new Error("Failed");
@@ -614,7 +668,7 @@ export default function EpisodeStoryboardPage() {
           // runs as a background task and the UI follows the progress.
           payload: { versionId: selectedVersionId, async: true },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       if (!resp.ok) throw new Error("Failed");
@@ -626,7 +680,7 @@ export default function EpisodeStoryboardPage() {
       };
 
       if (data.mode === "async" && data.taskId) {
-        const episodeId = useProjectStore.getState().currentEpisodeId;
+        const episodeId = activeEpisodeId;
         for (;;) {
           const progress = await fetchGenerationProgress(project.id, episodeId);
           if (progress) setKeyframeProgress(progress);
@@ -718,7 +772,7 @@ export default function EpisodeStoryboardPage() {
           action: "batch_video_prompt",
           payload: { versionId: selectedVersionId },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await response.json() as { results: Array<{ shotId?: string; status: string }> };
@@ -739,7 +793,7 @@ export default function EpisodeStoryboardPage() {
     }
 
     setGeneratingVideoPrompts(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setBatchProgress(null);
   }
 
@@ -761,7 +815,7 @@ export default function EpisodeStoryboardPage() {
           action: "batch_reference_video",
           payload: { ratio: videoRatio, overwrite, versionId: selectedVersionId },
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
       const data = await response.json() as { results: Array<{ shotId?: string; status: string }> };
@@ -783,7 +837,7 @@ export default function EpisodeStoryboardPage() {
 
     setGeneratingVideosOverwrite(false);
     setGeneratingVideos(false);
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setBatchProgress(null);
   }
 
@@ -821,7 +875,7 @@ export default function EpisodeStoryboardPage() {
             action: singleAction,
             payload: { shotId: shot.id, ratio: videoRatio, versionId: selectedVersionId },
             modelConfig: getModelConfig(),
-            episodeId: useProjectStore.getState().currentEpisodeId,
+            episodeId: activeEpisodeId,
           }),
         });
         if (!resp.ok) throw new Error(`Shot ${shot.sequence} failed`);
@@ -840,7 +894,7 @@ export default function EpisodeStoryboardPage() {
     setGeneratingSceneFrames(false);
     setGeneratingVideoPrompts(false);
 
-    await fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    await fetchProject(project.id, activeEpisodeId!);
     setLastFailedShots(newFailedIds);
     setBatchProgress(null);
 
@@ -986,7 +1040,7 @@ export default function EpisodeStoryboardPage() {
           )}
           {totalShots > 0 && (
             <Link
-              href={`/${locale}/project/${project!.id}/episodes/${useProjectStore.getState().currentEpisodeId}/preview${selectedVersionId ? `?versionId=${selectedVersionId}` : ""}`}
+              href={`/${locale}/project/${project!.id}/episodes/${activeEpisodeId}/preview${selectedVersionId ? `?versionId=${selectedVersionId}` : ""}`}
               className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 py-1.5 text-sm font-medium shadow-xs hover:bg-accent hover:text-accent-foreground"
             >
               <Film className="h-3.5 w-3.5" />
@@ -999,7 +1053,7 @@ export default function EpisodeStoryboardPage() {
               size="sm"
               onClick={() => {
                 const a = document.createElement("a");
-                a.href = `/api/projects/${project!.id}/download?episodeId=${useProjectStore.getState().currentEpisodeId}`;
+                a.href = `/api/projects/${project!.id}/download?episodeId=${activeEpisodeId}`;
                 a.download = "";
                 a.click();
               }}
@@ -1089,12 +1143,19 @@ export default function EpisodeStoryboardPage() {
           )}
         </div>
 
+        {/* Pipeline board: where the project stands and what to click next */}
+        <PipelineStatus
+          projectId={project.id}
+          episodeId={currentEpisodeId}
+          onAction={handlePipelineAction}
+        />
+
         {/* Characters inline panel (Feature B) */}
         <CharactersInlinePanel
           characters={project.characters}
           projectId={project.id}
           generationMode={generationMode}
-          onUpdate={() => fetchProject(project.id, useProjectStore.getState().currentEpisodeId!)}
+          onUpdate={() => fetchProject(project.id, activeEpisodeId!)}
         />
 
         {/* Batch operations */}
@@ -1473,7 +1534,7 @@ export default function EpisodeStoryboardPage() {
               key={shot.id}
               shot={shot}
               projectId={project.id}
-              onUpdate={() => fetchProject(project.id, useProjectStore.getState().currentEpisodeId!)}
+              onUpdate={() => fetchProject(project.id, activeEpisodeId!)}
               generationMode={generationMode}
               videoRatio={videoRatio}
               isCompact={openDrawerShotId !== null}
@@ -1527,7 +1588,7 @@ export default function EpisodeStoryboardPage() {
           openShotId={openDrawerShotId}
           onClose={() => setOpenDrawerShotId(null)}
           onShotChange={(id) => setOpenDrawerShotId(id)}
-          onUpdate={() => fetchProject(project.id, useProjectStore.getState().currentEpisodeId!)}
+          onUpdate={() => fetchProject(project.id, activeEpisodeId!)}
           projectId={project.id}
           generationMode={generationMode}
           videoRatio={videoRatio}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useParams } from "next/navigation";
 import { useProjectStore } from "@/stores/project-store";
 import { useModelStore } from "@/stores/model-store";
 import { CharacterCard } from "@/components/editor/character-card";
@@ -23,6 +24,9 @@ export default function EpisodeCharactersPage() {
   const [generatingImages, setGeneratingImages] = useState(false);
   const textGuard = useModelGuard("text");
   const imageGuard = useModelGuard("image");
+  const routeParams = useParams<{ id: string; episodeId: string }>();
+  /** The episode in the URL — the store's currentEpisodeId is null here. */
+  const activeEpisodeId = routeParams.episodeId ?? null;
 
   if (!project) return null;
 
@@ -42,7 +46,7 @@ export default function EpisodeCharactersPage() {
         body: JSON.stringify({
           action: "character_extract",
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
 
@@ -57,7 +61,7 @@ export default function EpisodeCharactersPage() {
     }
 
     setExtracting(false);
-    fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    fetchProject(project.id, activeEpisodeId!);
   }
 
   async function handleBatchGenerateImages() {
@@ -72,7 +76,7 @@ export default function EpisodeCharactersPage() {
         body: JSON.stringify({
           action: "batch_character_image",
           modelConfig: getModelConfig(),
-          episodeId: useProjectStore.getState().currentEpisodeId,
+          episodeId: activeEpisodeId,
         }),
       });
 
@@ -86,7 +90,7 @@ export default function EpisodeCharactersPage() {
     }
 
     setGeneratingImages(false);
-    fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+    fetchProject(project.id, activeEpisodeId!);
   }
 
   return (
@@ -178,7 +182,7 @@ export default function EpisodeCharactersPage() {
               visualHint={char.visualHint ?? null}
               referenceImage={char.referenceImage}
               referenceImageHistory={char.referenceImageHistory}
-              onUpdate={() => fetchProject(project.id, useProjectStore.getState().currentEpisodeId!)}
+              onUpdate={() => fetchProject(project.id, activeEpisodeId!)}
               batchGenerating={generatingImages}
               scope={char.scope}
               onPromote={
@@ -192,7 +196,7 @@ export default function EpisodeCharactersPage() {
                           body: JSON.stringify({ scope: "main", episodeId: null }),
                         }
                       );
-                      fetchProject(project.id, useProjectStore.getState().currentEpisodeId!);
+                      fetchProject(project.id, activeEpisodeId!);
                     }
                   : undefined
               }
