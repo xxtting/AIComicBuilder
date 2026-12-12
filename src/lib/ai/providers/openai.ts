@@ -17,7 +17,11 @@ export class OpenAIProvider implements AIProvider {
       // A thinking model writing a story outline or a character sheet can
       // exceed 10 minutes on a long script, and the retries would multiply
       // the wait by three.
-      timeout: 30 * 60 * 1000,
+      //
+      // The task worker is single-threaded, so one hung upstream call stalls
+      // every other queued task. Ten minutes is long enough for a full
+      // script generation and short enough that the queue recovers.
+      timeout: Number(process.env.OPENAI_REQUEST_TIMEOUT_MS ?? 10 * 60 * 1000),
       maxRetries: 1,
     });
     this.defaultModel = params?.model || process.env.OPENAI_MODEL || "gpt-4o";

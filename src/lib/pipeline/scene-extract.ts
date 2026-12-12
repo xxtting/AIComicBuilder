@@ -7,6 +7,7 @@ import { parseJSONLoose } from "@/lib/ai/json-extract";
 import { eq } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
 import type { Task } from "@/lib/task-queue";
+import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
 /**
  * Extract the locations of an episode.
@@ -39,7 +40,10 @@ export async function handleSceneExtract(task: Task) {
     .from(scenes)
     .where(eq(scenes.projectId, payload.projectId));
 
-  const ai = resolveAIProvider(payload.modelConfig);
+  // The task payload never carries the provider config (it holds API
+  // keys) - resolve the stored configuration at run time.
+  const modelConfig = await resolveTaskModelConfig(payload);
+  const ai = resolveAIProvider(modelConfig);
   const result = await ai.generateText(
     buildSceneExtractPrompt(
       screenplay,

@@ -8,6 +8,7 @@ import { eq, and } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
 import { propMarkerColor } from "@/lib/prop-reference";
 import type { Task } from "@/lib/task-queue";
+import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
 /**
  * Extract the props (道具) of an episode.
@@ -34,7 +35,10 @@ export async function handlePropExtract(task: Task) {
     .from(props)
     .where(eq(props.projectId, payload.projectId));
 
-  const ai = resolveAIProvider(payload.modelConfig);
+  // The task payload never carries the provider config (it holds API
+  // keys) - resolve the stored configuration at run time.
+  const modelConfig = await resolveTaskModelConfig(payload);
+  const ai = resolveAIProvider(modelConfig);
   const result = await ai.generateText(
     buildPropExtractPrompt(
       screenplay,
