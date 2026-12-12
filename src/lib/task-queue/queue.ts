@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
-import { eq, asc, sql, and, inArray } from "drizzle-orm";
+import { eq, asc, desc, and, inArray, isNull, lte, or } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
 import { notifyTaskEvent } from "./events";
-import type { TaskType } from "./types";
+import { typesForLane } from "./types";
+import type { TaskLane, TaskType } from "./types";
 
 /**
  * tasks.status 在 SQLite 里就是一个自由 TEXT 列（drizzle 的 enum 只是 TS 层面的约束），
@@ -131,7 +132,7 @@ export async function enqueueTask(params: {
   return task;
 }
 
-export async function dequeueTask(): Promise<
+export async function dequeueTask(lane?: TaskLane): Promise<
   typeof tasks.$inferSelect | null
 > {
   const now = new Date();
@@ -139,19 +140,45 @@ export async function dequeueTask(): Promise<
   // Comparing it against milliseconds made the gate a no-op (every value was
   // "in the past"), so scheduled tasks ran immediately.
   const nowSeconds = Math.floor(now.getTime() / 1000);
+  void nowSeconds;
 
-  // Atomic claim: UPDATE ... WHERE in a single statement to avoid race conditions.
-  // Finds the first pending task that is either unscheduled or due, and atomically sets it to "running".
-  const [task] = await db
-    .update(tasks)
-    .set({ status: "running" })
-    .where(
-      eq(
-        tasks.id,
-        sql`(SELECT id FROM ${tasks} WHERE ${tasks.status} = 'pending' AND (${tasks.scheduledAt} IS NULL OR ${tasks.scheduledAt} <= ${nowSeconds}) ORDER BY ${tasks.priority} DESC, ${tasks.createdAt} ASC LIMIT 1)`
-      )
-    )
-    .returning();
+  // Candidate list first, then an atomic claim.
+  //
+  // The claim is a single UPDATE whose WHERE still requires status='pending',
+  // so two workers racing for the same row cannot both win: the second UPDATE
+  // matches zero rows. That keeps the "claim" atomic without hand-written SQL.
+  const conditions = [
+    eq(tasks.status, "pending"),
+    or(
+      isNull(tasks.scheduledAt),
+      // scheduled_at is a drizzle "timestamp" column (stored in seconds);
+      // drizzle converts the Date to that representation when binding it.
+      lte(tasks.scheduledAt, now),
+    ),
+  ];
+  if (lane) {
+    conditions.push(inArray(tasks.type, typesForLane(lane)));
+  }
+
+  const candidates = await db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(desc(tasks.priority), asc(tasks.createdAt))
+    .limit(5);
+
+  let task: typeof tasks.$inferSelect | undefined;
+  for (const candidate of candidates) {
+    const [claimed] = await db
+      .update(tasks)
+      .set({ status: "running" })
+      .where(and(eq(tasks.id, candidate.id), eq(tasks.status, "pending")))
+      .returning();
+    if (claimed) {
+      task = claimed;
+      break;
+    }
+  }
 
   if (task) {
     notifyTaskEvent({

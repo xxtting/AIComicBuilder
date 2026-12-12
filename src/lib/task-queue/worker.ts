@@ -1,5 +1,5 @@
 import { dequeueTask, completeTask, failTask } from "./queue";
-import type { TaskHandlerMap, Task } from "./types";
+import type { TaskHandlerMap, Task, TaskLane } from "./types";
 import { db } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
 import { eq, sql } from "drizzle-orm";
@@ -29,20 +29,27 @@ async function processTask(task: Task) {
   }
 }
 
-async function poll() {
+/**
+ * One polling loop per lane.
+ *
+ * "text" and "render" run side by side: writing prompts for the next shots
+ * no longer waits behind a five-minute video render, while the ComfyUI box
+ * still only ever runs ONE render at a time.
+ */
+async function poll(lane: TaskLane) {
   if (!isRunning) return;
 
   try {
-    const task = await dequeueTask();
+    const task = await dequeueTask(lane);
     if (task) {
       await processTask(task);
     }
   } catch (err) {
-    console.error("[TaskWorker] Poll error:", err);
+    console.error(`[TaskWorker:${lane}] Poll error:`, err);
   }
 
   if (isRunning) {
-    setTimeout(poll, POLL_INTERVAL_MS);
+    setTimeout(() => void poll(lane), POLL_INTERVAL_MS);
   }
 }
 
@@ -62,8 +69,16 @@ export function startWorker() {
       console.warn("[TaskWorker] could not reclaim interrupted tasks:", err);
     }
   })();
-  console.log("[TaskWorker] Started polling every", POLL_INTERVAL_MS, "ms");
-  poll();
+  const lanes: TaskLane[] = ["text", "render"];
+  console.log(
+    "[TaskWorker] Started polling every",
+    POLL_INTERVAL_MS,
+    "ms on lanes:",
+    lanes.join(", "),
+  );
+  for (const lane of lanes) {
+    void poll(lane);
+  }
 }
 
 export function stopWorker() {
