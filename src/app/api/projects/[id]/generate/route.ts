@@ -4,7 +4,7 @@ import { createLanguageModel, extractJSON } from "@/lib/ai/ai-sdk";
 import { generateLongText } from "@/lib/ai/long-text";
 import type { ProviderConfig } from "@/lib/ai/ai-sdk";
 import { db } from "@/lib/db";
-import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks, props, scenes } from "@/lib/db/schema";
+import { projects, episodes, characters, shots, dialogues, storyboardVersions, episodeCharacters, characterRelations, agentBindings, agents, tasks, props, scenes, shotProps } from "@/lib/db/schema";
 import {
   matchDialogueCharacter,
   layoutDialogueRatios,
@@ -1226,6 +1226,14 @@ async function handleAttachShotAssets(
     .select()
     .from(shots)
     .where(eq(shots.episodeId, targetEpisode));
+
+  // Re-binding means replacing: clear the old links first, otherwise every
+  // re-run would add a second row per prop.
+  if (shotRows.length > 0) {
+    await db
+      .delete(shotProps)
+      .where(inArray(shotProps.shotId, shotRows.map((s) => s.id)));
+  }
 
   let sceneLinks = 0;
   let propLinks = 0;

@@ -131,14 +131,27 @@ export async function attachSceneAndProps(params: {
   // Fallback: a tracked prop that is named in the frame description is in
   // the frame. The model sometimes omits the props array even when the
   // names were on the menu, and a missed prop means a missed anchor.
-  for (const prop of propRows) {
-    if (attached.has(prop.id)) continue;
-    const names = [prop.name, ...safeParseAliases(prop.aliases)].filter(
-      (n) => !!n && n.length > 1,
-    );
-    if (names.some((n) => shotText.includes(n))) {
-      await attach(prop, "", "");
-    }
+  //
+  // Order matters: the renderer can only afford one prop reference, so the
+  // prop that appears EARLIEST in the shot description is treated as the
+  // prominent one and gets the slot.
+  const textMatched = propRows
+    .filter((prop) => !attached.has(prop.id))
+    .map((prop) => {
+      const names = [prop.name, ...safeParseAliases(prop.aliases)].filter(
+        (n) => !!n && n.length > 1,
+      );
+      let at = -1;
+      for (const n of names) {
+        const idx = shotText.indexOf(n);
+        if (idx >= 0 && (at < 0 || idx < at)) at = idx;
+      }
+      return { prop, at };
+    })
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at);
+  for (const { prop } of textMatched) {
+    await attach(prop, "", "");
   }
 
   return { sceneId, propCount: attached.size };
