@@ -35,6 +35,10 @@
         [
           "463",
           0
+        ],
+        [
+          "464",
+          0
         ]
       ]
     }
@@ -130,6 +134,12 @@
     "class_type": "LoadImage",
     "inputs": {
       "image": "{{reference_1}}"
+    }
+  },
+  "464": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "{{reference_2}}"
     }
   }
 }

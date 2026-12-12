@@ -460,30 +460,27 @@ export async function handleFrameGenerate(task: Task) {
   if (usedRefs.length > 0 || usedProps.length > 0) {
     lastFramePrompt += buildReferenceMap(usedRefs, usedProps);
   }
+  // The last frame is anchored on the FIRST FRAME image, so it spends its
+  // reference slots on identity + place: first frame, the character sheet,
+  // the scene plate. The props come along through the first frame image and
+  // through the identity lock in the prompt — the workflow only has a few
+  // reference slots and every extra one costs render time.
+  const lastFrameRefs: Array<{ image: string; label: string }> = [
+    { image: firstFramePath, label: "首帧/First Frame" },
+    ...usedRefs
+      .map((c, i) => ({ image: charRefImages[i] ?? "", label: c.name }))
+      .filter((r) => !!r.image),
+    ...(usedScene?.referenceImage
+      ? [{ image: usedScene.referenceImage, label: `场景·${usedScene.title}` }]
+      : []),
+  ].filter((r) => !!r.image);
+  const lastFrameUsed = lastFrameRefs.slice(0, maxRefs);
+
   const lastFramePath = await ai.generateImage(lastFramePrompt, {
     ...imageOpts,
     quality: "hd",
-    // Keep the total number of references the same for both frames.
-    referenceImages: [
-      firstFramePath,
-      ...charRefImages.slice(
-        0,
-        Math.max(0, maxRefs - 1 - usedProps.length - (usedScene ? 1 : 0)),
-      ),
-      ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),
-      ...propRefImages.slice(0, Math.max(0, maxRefs - 1)),
-    ],
-    referenceLabels: [
-      "首帧/First Frame",
-      ...usedRefs
-        .slice(
-          0,
-          Math.max(0, maxRefs - 1 - usedProps.length - (usedScene ? 1 : 0)),
-        )
-        .map((c) => c.name),
-      ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
-      ...usedProps.map((p) => `道具·${p.name}`),
-    ],
+    referenceImages: lastFrameUsed.map((r) => r.image),
+    referenceLabels: lastFrameUsed.map((r) => r.label),
     seed: frameSeed + 1,
   });
 
