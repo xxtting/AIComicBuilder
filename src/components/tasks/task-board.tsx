@@ -178,6 +178,11 @@ export function TaskBoard({ userId }: { userId: string }) {
    * 所以这里再加一层 cookie 兜底，避免首屏第一次请求没有 x-user-id。
    */
   const resolveUserId = useCallback(() => {
+    // localStorage first: it is what every other request in the app uses
+    // (apiFetch → getUserId). Preferring the cookie here made the board ask
+    // for a different user's tasks and show an empty list.
+    const stored = getUserId();
+    if (stored) return stored;
     if (typeof document !== "undefined") {
       const fromCookie = document.cookie
         .split(";")
@@ -186,7 +191,7 @@ export function TaskBoard({ userId }: { userId: string }) {
         ?.slice("ai_comic_uid=".length);
       if (fromCookie) return fromCookie;
     }
-    return userId || getUserId() || "";
+    return userId || "";
   }, [userId]);
 
   /** 带用户 id 的 fetch（看板专用，避免首屏竞态）。 */
