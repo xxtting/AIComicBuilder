@@ -9,7 +9,7 @@ import path from "node:path";
  */
 
 export interface TtsVoiceSettings {
-  /** Emotion tag passed straight to the provider (MiniMax understands it). */
+  /** The emotion tag this line was written with (kept for the log, not sent). */
   emotion?: string;
   voiceId: string;
   speed?: number;
@@ -111,15 +111,13 @@ export async function synthesizeSpeech(params: {
     text: params.text,
     stream: false,
     voice_setting: {
-      // MiniMax understands the emotion tag directly; the speed/pitch
-      // mapping is the fallback for endpoints that ignore it.
       voice_id: params.voice.voiceId,
       speed: params.voice.speed ?? 1,
       vol: params.voice.vol ?? 1,
       pitch: params.voice.pitch ?? 0,
-      ...(params.voice.emotion
-        ? { emotion: params.voice.emotion, emotion_scale: 4 }
-        : {}),
+      // NOTE: this endpoint rejects a voice_setting.emotion field outright
+      // ("invalid params: voice_setting emotion"), so the emotion is only
+      // expressed through speed and pitch.
     },
     audio_setting: {
       sample_rate: 32000,

@@ -151,9 +151,15 @@ export async function handleVoiceGenerate(task: Task) {
         `[VoiceGenerate] ${row.characterName}: ${result.durationSeconds.toFixed(2)}s ${voice.voiceId}`,
       );
     } catch (err) {
+      // Log the real reason: a silently counted failure costs a whole
+      // episode of missing dialogue.
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[VoiceGenerate] ${row.characterName} failed: ${message}`,
+      );
       failures.push({
         id: row.dialogueId,
-        error: err instanceof Error ? err.message : String(err),
+        error: message,
       });
     }
   }
