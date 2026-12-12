@@ -1041,7 +1041,7 @@ export default function EpisodeStoryboardPage() {
                   disabled={anyGenerating || totalShots === 0 || shotsWithRefPrompts === 0}
                   title={
                     shotsWithRefPrompts === 0
-                      ? t("storyboard.refImagesNeedPrompts") || "请先生成参考图提示词",
+                      ? t("storyboard.refImagesNeedPrompts")
                       : undefined
                   }
                 >
