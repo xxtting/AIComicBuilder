@@ -544,6 +544,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     if (this.inputTypesCache) return this.inputTypesCache;
     const res = await fetch(`${this.baseUrl}/object_info`, {
       headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) {
       throw new Error(
@@ -564,6 +565,10 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
         method: "POST",
         headers,
         body: JSON.stringify({ prompt: graph, client_id: `acb_${genId()}` }),
+        // Submitting is fast; only the render takes minutes. A bounded
+        // timeout keeps a dead ComfyUI box from blocking the task worker
+        // for the default 5 minutes per call.
+        signal: AbortSignal.timeout(30_000),
       });
     } catch (err) {
       // "fetch failed" says nothing useful. Name the endpoint that is down —
@@ -630,6 +635,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     for (;;) {
       const res = await fetch(`${this.baseUrl}/history/${promptId}`, {
         headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) {
         throw new Error(`ComfyUI /history failed: ${res.status}`);
@@ -695,6 +701,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
     });
     const res = await fetch(`${this.baseUrl}/view?${params.toString()}`, {
       headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+      signal: AbortSignal.timeout(120_000),
     });
     if (!res.ok) {
       throw new Error(`ComfyUI /view failed: ${res.status}`);
