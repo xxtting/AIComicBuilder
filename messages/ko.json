@@ -196,7 +196,8 @@
     "generateRefPrompts": "참고 이미지 프롬프트 생성",
     "batchGenerateRefImages": "참고 이미지 일괄 생성",
     "needTwoVersions": "비교하려면 2개 이상의 버전이 필요합니다",
-    "noFrame": "프레임 없음"
+    "noFrame": "프레임 없음",
+    "refImagesNeedPrompts": "먼저 참고 이미지 프롬프트를 생성하세요"
   },
   "episode": {
     "title": "에피소드 관리",

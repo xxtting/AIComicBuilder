@@ -196,7 +196,8 @@
     "generateRefPrompts": "参考画像プロンプト生成",
     "batchGenerateRefImages": "参考画像を一括生成",
     "needTwoVersions": "比較には2つ以上のバージョンが必要です",
-    "noFrame": "フレームなし"
+    "noFrame": "フレームなし",
+    "refImagesNeedPrompts": "先に参考画像のプロンプトを生成してください"
   },
   "episode": {
     "title": "エピソード管理",

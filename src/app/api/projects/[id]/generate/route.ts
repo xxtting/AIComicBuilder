@@ -3114,7 +3114,17 @@ async function handleSingleVideoPrompt(
   }
   console.log(`[SingleVideoPrompt] shot.sequence=${shot.sequence}, mode=${genMode}, frames=${visionFrames.length}`);
   if (visionFrames.length === 0) {
-    return NextResponse.json({ error: "No frame available. Generate frames first." }, { status: 400 });
+    // Say which step is missing — "generate frames first" is useless when
+    // the project is in reference mode and the reference images are the
+    // missing piece.
+    const hint =
+      genMode === "reference"
+        ? "该镜头还没有参考图（参考图模式下生成视频提示词需要参考图）。请先执行第 2 步：生成参考图提示词 → 批量生成参考图。"
+        : "该镜头还没有首尾帧。请先执行第 2 步：生成首尾帧提示词 → 批量生成首尾帧。";
+    return NextResponse.json(
+      { error: `No frame available. ${hint}` },
+      { status: 400 },
+    );
   }
 
   const shotCharacters = await db.select().from(characters).where(eq(characters.projectId, shot.projectId));

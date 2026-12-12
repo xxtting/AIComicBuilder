@@ -1039,6 +1039,11 @@ export default function EpisodeStoryboardPage() {
                   variant="default"
                   onClick={() => handleBatchGenerateSceneFrames(false)}
                   disabled={anyGenerating || totalShots === 0 || shotsWithRefPrompts === 0}
+                  title={
+                    shotsWithRefPrompts === 0
+                      ? t("storyboard.refImagesNeedPrompts") || "请先生成参考图提示词",
+                      : undefined
+                  }
                 >
                   {generatingSceneFrames && !sceneFramesOverwrite ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="h-3.5 w-3.5" />}
                   {generatingSceneFrames && !sceneFramesOverwrite ? t("common.generating") : (t("storyboard.batchGenerateRefImages") || "Batch Generate Ref Images")}
