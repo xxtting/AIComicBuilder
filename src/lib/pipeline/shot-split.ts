@@ -12,6 +12,7 @@ import {
   isNarratorSpeaker,
 } from "@/lib/dialogue-matching";
 import type { Task } from "@/lib/task-queue";
+import { attachSceneAndProps } from "./shot-assets";
 
 
 /**
@@ -194,51 +195,19 @@ export async function handleShotSplit(task: Task) {
       })
       .returning();
 
-    // Bind the shot to its scene (场景). The scene master plate is then
-    // the anchor that keeps the location identical across shots.
-    const shotSceneName = ((shotData.scene as string) || "").trim();
-    if (shotSceneName) {
-      const matched = sceneRows.find(
-        (sc) =>
-          sc.title === shotSceneName ||
-          safeParseAliases(sc.aliases).includes(shotSceneName),
-      );
-      if (matched) {
-        await db
-          .update(shots)
-          .set({ sceneId: matched.id })
-          .where(eq(shots.id, shotId));
-      } else {
-        console.warn(`[ShotSplit] unknown scene referenced: ${shotSceneName}`);
-      }
-    }
+    // Bind the shot to its scene (场景) and its props (道具). Shared with
+    // the streaming split endpoint so both paths behave the same.
+    await attachSceneAndProps({
+      shotId,
+      projectId: payload.projectId,
+      episodeId: payload.episodeId ?? null,
+      shot: shotData,
+      propRows,
+      sceneRows,
+      fallbackSceneId: sceneId,
+    });
 
-    // Record which props appear in this shot (and their state). The names
-    // come from the prop menu, so they map 1:1 onto the tracked props.
-    const shotPropNames = (shotData.props as string[]) || [];
-    const shotPropStates = (shotData.propStates as Array<{ prop: string; state?: string; stateDescription?: string }>) || [];
-    for (const rawName of shotPropNames) {
-      const propName = (rawName ?? "").trim();
-      if (!propName) continue;
-      const prop = propRows.find(
-        (p) => p.name === propName || (safeParseAliases(p.aliases).includes(propName)),
-      );
-      if (!prop) {
-        console.warn(`[ShotSplit] unknown prop referenced: ${propName}`);
-        continue;
-      }
-      const stateRow = shotPropStates.find((s) => (s.prop ?? "").trim() === propName);
-      await db.insert(shotProps).values({
-        id: genId(),
-        shotId,
-        episodeId: payload.episodeId ?? null,
-        propId: prop.id,
-        propName,
-        state: (stateRow?.state ?? "").trim(),
-        stateDescription: (stateRow?.stateDescription ?? "").trim(),
-        createdAt: new Date(),
-      });
-    }
+    // (props are attached by attachSceneAndProps above)
 
     // Create dialogues for this shot
   const shotDialogues = (shotData.dialogues as Array<{ character: string; text: string; emotion?: string; delivery?: string }>) || [];

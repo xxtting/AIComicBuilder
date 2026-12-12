@@ -53,6 +53,10 @@ import {
   type CharacterVoiceProfile,
 } from "@/lib/voice-profile";
 import { buildShotSplitPrompt } from "@/lib/ai/prompts/shot-split";
+import {
+  attachSceneAndProps,
+  loadTrackedAssets,
+} from "@/lib/pipeline/shot-assets";
 import { resolvePrompt, resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { getPromptDefinition } from "@/lib/ai/prompts/registry";
 import { getModelMaxDuration } from "@/lib/ai/model-limits";
@@ -300,6 +304,10 @@ export async function POST(
 
   if (action === "shot_split") {
     return handleShotSplitStream(projectId, userId, modelConfig, episodeId);
+  }
+
+  if (action === "attach_shot_assets") {
+    return handleAttachShotAssets(projectId, userId, episodeId);
   }
 
   if (action === "generate_keyframe_prompts") {
@@ -1189,6 +1197,72 @@ async function handleBatchCharacterImage(
   return NextResponse.json({ results });
 }
 
+// --- attach_shot_assets: (re)bind the shots of an episode to the tracked
+// scenes and props. The split writes the shot text; this writes the links
+// that make the reference sheets reach the renderer. Running it again after
+// a re-extraction of the prop/scene lists repairs the old shots.
+
+async function handleAttachShotAssets(
+  projectId: string,
+  userId: string,
+  episodeId?: string,
+) {
+  const targetEpisode = episodeId
+    ? episodeId
+    : (
+        await db
+          .select({ id: episodes.id })
+          .from(episodes)
+          .where(eq(episodes.projectId, projectId))
+          .orderBy(desc(episodes.createdAt))
+          .limit(1)
+      )[0]?.id;
+  if (!targetEpisode) {
+    return NextResponse.json({ error: "No episode" }, { status: 400 });
+  }
+
+  const { propRows, sceneRows } = await loadTrackedAssets(projectId);
+  const shotRows = await db
+    .select()
+    .from(shots)
+    .where(eq(shots.episodeId, targetEpisode));
+
+  let sceneLinks = 0;
+  let propLinks = 0;
+  for (const shot of shotRows) {
+    const text = [
+      shot.prompt,
+      shot.motionScript,
+      shot.videoScript,
+      shot.focalPoint,
+      shot.compositionGuide,
+    ]
+      .map((v) => (typeof v === "string" ? v : ""))
+      .join("\n");
+    const result = await attachSceneAndProps({
+      shotId: shot.id,
+      projectId,
+      episodeId: targetEpisode,
+      shot: { ...shot, startFrame: shot.prompt, endFrame: "", prompt: shot.prompt, text },
+      propRows,
+      sceneRows,
+    });
+    if (result.sceneId) sceneLinks++;
+    propLinks += result.propCount;
+  }
+
+  console.log(
+    `[AttachAssets] episode ${targetEpisode}: ${shotRows.length} shots, ${sceneLinks} scene links, ${propLinks} prop links`,
+  );
+  return NextResponse.json({
+    status: "ok",
+    episodeId: targetEpisode,
+    shots: shotRows.length,
+    sceneLinks,
+    propLinks,
+  });
+}
+
 // --- shot_split: stream shot splitting ---
 
 /**
@@ -1405,8 +1479,14 @@ async function handleShotSplitStream(
   // an empty "props" array and no scene — the reference sheets were built
   // but never reached the renderer.
   const [trackedPropRows, trackedSceneRows] = await Promise.all([
-    db.select({ name: props.name }).from(props).where(eq(props.projectId, projectId)),
-    db.select({ title: scenes.title }).from(scenes).where(eq(scenes.projectId, projectId)),
+    db
+      .select({ id: props.id, name: props.name, aliases: props.aliases })
+      .from(props)
+      .where(eq(props.projectId, projectId)),
+    db
+      .select({ id: scenes.id, title: scenes.title, aliases: scenes.aliases })
+      .from(scenes)
+      .where(eq(scenes.projectId, projectId)),
   ]);
   const trackedPropNames = trackedPropRows.map((p) => p.name);
   const trackedSceneNames = trackedSceneRows.map((s) => s.title);
@@ -1481,6 +1561,12 @@ async function handleShotSplitStream(
     musicCue?: string;
     characters?: string[];
     referenceImagePrompts?: string[];
+    /** Names of the tracked props (道具) in this shot. */
+    props?: string[];
+    /** The tracked scene (场景) this shot happens in. */
+    scene?: string;
+    /** Per-prop state (condition / what changed). */
+    propStates?: Array<{ prop?: string; state?: string; stateDescription?: string }>;
   };
 
   // Process chunks concurrently
@@ -1603,6 +1689,19 @@ async function handleShotSplitStream(
     // No automatic asset seeding — shot_assets rows are only created when
     // the user explicitly clicks "生成首尾帧提示词" or "生成参考图提示词".
     // Each generation button writes only its own asset type.
+
+    // Bind the shot to its scene and props. This used to live only in the
+    // background-task path, so the streaming split (the one the platform
+    // button uses) threw the model's scene/props away and the three-layer
+    // reference images never reached the renderer.
+    await attachSceneAndProps({
+      shotId,
+      projectId,
+      episodeId: episodeId ?? null,
+      shot: shot as unknown as Record<string, unknown>,
+      propRows: trackedPropRows,
+      sceneRows: trackedSceneRows,
+    });
 
     const shotDialogues = shot.dialogues || [];
     const dialogueRatios = layoutDialogueRatios(shotDialogues.map((d) => d.text ?? ""));
