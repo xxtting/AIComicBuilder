@@ -444,7 +444,14 @@ export async function assembleVideo(params: AssembleParams): Promise<AssembleRes
   }
 
   // Step 2b: Lay the spoken lines onto the timeline.
-  const voiceTracks = params.voiceTracks ?? [];
+  // The title card is prepended above, so every shot (and every voice
+  // clip laid on the shot timeline) starts that much later. Without the
+  // offset the speech lands before its own subtitle.
+  const titleOffset = params.titleCard ? params.titleCard.duration : 0;
+  const voiceTracks = (params.voiceTracks ?? []).map((t) => ({
+    ...t,
+    startSeconds: t.startSeconds + titleOffset,
+  }));
   if (voiceTracks.length > 0) {
     try {
       const voiced = await mixVoiceTracks(outputPath, voiceTracks);

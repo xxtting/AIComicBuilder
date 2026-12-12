@@ -9,6 +9,8 @@ import path from "node:path";
  */
 
 export interface TtsVoiceSettings {
+  /** Emotion tag passed straight to the provider (MiniMax understands it). */
+  emotion?: string;
   voiceId: string;
   speed?: number;
   pitch?: number;
@@ -32,6 +34,8 @@ export const SYSTEM_VOICES: Record<string, string> = {
   "sweet_female": "female-tianmei",
   "mature_female": "female-chengshu",
   "warm_female": "Chinese (Mandarin)_Warm_Bestie",
+  /** The narrator never shares a voice with a character. */
+  "narrator": "presenter_male",
 };
 
 /**
@@ -56,27 +60,36 @@ export function pickVoiceForCharacter(profile: {
     (Number.isFinite(ageNumber) && ageNumber > 0 && ageNumber < 20);
   const warm = /温|柔|和|warm|gentle/.test(timbre);
 
-  let key: string;
+  // The gender / age / warmth bucket decides WHICH voices are allowed;
+  // the hash only breaks ties inside that bucket. Rotating across the whole
+  // voice list instead would hand a middle-aged woman a young-girl voice and
+  // give every young character the exact same one.
+  const buckets: Record<string, string[]> = {
+    young_female: ["young_female", "sweet_female"],
+    sweet_female: ["sweet_female", "young_female"],
+    mature_female: ["mature_female", "warm_female"],
+    warm_female: ["warm_female", "mature_female"],
+    young_male: ["young_male", "presenter_male"],
+    warm_male: ["warm_male", "presenter_male"],
+    presenter_male: ["presenter_male", "warm_male"],
+  };
+
+  let bucket: string;
   if (female) {
-    if (young) key = "young_female";
-    else if (warm) key = "warm_female";
-    else key = "mature_female";
+    if (young) bucket = "young_female";
+    else if (warm) bucket = "warm_female";
+    else bucket = "mature_female";
   } else {
-    if (young) key = "young_male";
-    else if (warm) key = "warm_male";
-    else key = "presenter_male";
+    if (young) bucket = "young_male";
+    else if (warm) bucket = "warm_male";
+    else bucket = "presenter_male";
   }
 
-  // Alternate between the closest matches for characters of the same type
-  // so a scene does not sound like one person reading every line.
-  const alternates = female
-    ? ["young_female", "sweet_female", "mature_female", "warm_female"]
-    : ["young_male", "warm_male", "presenter_male"];
-  if (seed && !young) {
-    let h = 0;
-    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-    key = alternates[h % alternates.length];
-  }
+  const candidates = buckets[bucket] ?? [bucket];
+  let h = 0;
+  const seedText = seed || bucket;
+  for (let i = 0; i < seedText.length; i++) h = (h * 31 + seedText.charCodeAt(i)) >>> 0;
+  const key = candidates[h % candidates.length];
 
   return { voiceId: SYSTEM_VOICES[key] ?? SYSTEM_VOICES.presenter_male, speed: 1, pitch: 0, vol: 1 };
 }
@@ -98,10 +111,15 @@ export async function synthesizeSpeech(params: {
     text: params.text,
     stream: false,
     voice_setting: {
+      // MiniMax understands the emotion tag directly; the speed/pitch
+      // mapping is the fallback for endpoints that ignore it.
       voice_id: params.voice.voiceId,
       speed: params.voice.speed ?? 1,
       vol: params.voice.vol ?? 1,
       pitch: params.voice.pitch ?? 0,
+      ...(params.voice.emotion
+        ? { emotion: params.voice.emotion, emotion_scale: 4 }
+        : {}),
     },
     audio_setting: {
       sample_rate: 32000,
@@ -112,6 +130,8 @@ export async function synthesizeSpeech(params: {
   };
 
   const res = await fetch(`${base}/t2a_v2`, {
+    // A hung endpoint must not block the task worker forever.
+    signal: AbortSignal.timeout(60_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",

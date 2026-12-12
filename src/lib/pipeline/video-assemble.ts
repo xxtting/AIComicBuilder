@@ -62,6 +62,10 @@ export async function handleVideoAssemble(task: Task) {
   // Spoken lines, laid onto the same timeline as the subtitles.
   const voiceTracks: { path: string; startSeconds: number }[] = [];
   const voiceStartTimes: number[] = [];
+  // Position of each shot inside the assembled timeline.
+  const shotIndexBySeq = new Map(
+    completedShots.map((shot, index) => [shot.sequence, index]),
+  );
   {
     let acc = 0;
     for (const shot of completedShots) {
@@ -107,7 +111,17 @@ export async function handleVideoAssemble(task: Task) {
       if (d.audioUrl) {
         const audioPath = path.resolve(uploadDir, d.audioUrl);
         if (fs.existsSync(audioPath)) {
-          voiceTracks.push({ path: audioPath, startSeconds: voiceStartTimes[d.shotSequence - 1] + (sr ?? 0) * (completedShots.find((sh) => sh.sequence === d.shotSequence)?.duration ?? 10) });
+          // Index by position in the assembled list, not by the database
+          // sequence: if one shot has no video, a sequence-based index shifts
+          // every later line.
+          const shotIndex = shotIndexBySeq.get(d.shotSequence);
+          if (shotIndex !== undefined) {
+            const shotDuration = completedShots[shotIndex].duration ?? 10;
+            voiceTracks.push({
+              path: audioPath,
+              startSeconds: voiceStartTimes[shotIndex] + (sr ?? 0) * shotDuration,
+            });
+          }
         }
       }
     });

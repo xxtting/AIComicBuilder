@@ -6,8 +6,13 @@ import { eq, and, inArray, asc } from "drizzle-orm";
 import type { Task } from "@/lib/task-queue";
 import { loadStoredModelSettings } from "@/lib/ai/server-model-config";
 import { extractVoiceSummary } from "@/lib/voice-profile";
-import { pickVoiceForCharacter, synthesizeSpeech } from "@/lib/tts/minimax-tts";
-import { emotionToVoiceParams } from "@/lib/tts/minimax-tts";
+import {
+  pickVoiceForCharacter,
+  synthesizeSpeech,
+  emotionToVoiceParams,
+  SYSTEM_VOICES,
+} from "@/lib/tts/minimax-tts";
+import { isNarratorSpeaker } from "@/lib/dialogue-matching";
 
 const uploadDir = process.env.UPLOAD_DIR || "./uploads";
 
@@ -98,13 +103,21 @@ export async function handleVoiceGenerate(task: Task) {
       .select()
       .from(characters)
       .where(eq(characters.id, row.characterId));
-    const voice = characterRow?.voiceId
-      ? { ...pickVoiceForCharacter(profile, row.characterId), voiceId: characterRow.voiceId }
-      : pickVoiceForCharacter(profile, row.characterId);
+    // The narrator is nobody on screen - it always gets its own voice so
+    // it can never collide with a character.
+    const isNarrator = isNarratorSpeaker(row.characterName);
+    const voice = isNarrator
+      ? { ...pickVoiceForCharacter(profile, row.characterId), voiceId: SYSTEM_VOICES.narrator }
+      : characterRow?.voiceId
+        ? { ...pickVoiceForCharacter(profile, row.characterId), voiceId: characterRow.voiceId }
+        : pickVoiceForCharacter(profile, row.characterId);
     // The emotion tag the shot layer wrote drives speed and pitch.
     const emotionParams = emotionToVoiceParams(row.emotion);
     voice.speed = emotionParams.speed;
     voice.pitch = emotionParams.pitch;
+    // The provider can act on the emotion tag itself; the speed/pitch mapping
+    // stays as the fallback for endpoints that ignore it.
+    voice.emotion = row.emotion || undefined;
     const fileName = `${row.dialogueId}.mp3`;
     try {
       const result = await synthesizeSpeech({
