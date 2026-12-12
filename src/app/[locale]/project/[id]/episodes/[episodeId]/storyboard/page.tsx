@@ -40,6 +40,7 @@ import {
   ChevronDown,
   GitCompare,
   Volume2,
+  Link2,
 } from "lucide-react";
 import { InlineModelPicker } from "@/components/editor/model-selector";
 import { VideoRatioPicker } from "@/components/editor/video-ratio-picker";
@@ -65,6 +66,7 @@ export default function EpisodeStoryboardPage() {
   const [generatingVideos, setGeneratingVideos] = useState(false);
   const [generatingVoice, setGeneratingVoice] = useState(false);
   const [extractingProps, setExtractingProps] = useState(false);
+  const [attachingAssets, setAttachingAssets] = useState(false);
   const [extractingScenes, setExtractingScenes] = useState(false);
   const [generatingSceneFrames, setGeneratingSceneFrames] = useState(false);
   const [generatingRefImages, setGeneratingRefImages] = useState(false);
@@ -438,6 +440,37 @@ export default function EpisodeStoryboardPage() {
       toast.error(t("common.generationFailed"));
     }
     setExtractingProps(false);
+  }
+
+  // Re-bind the shots to the tracked scenes and props. Needed after the
+  // prop/scene lists were re-extracted, or after a storyboard was split
+  // before those lists existed.
+  async function handleAttachAssets() {
+    if (!project) return;
+    setAttachingAssets(true);
+    try {
+      const res = await apiFetch(`/api/projects/${project.id}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attach_shot_assets",
+          episodeId: activeEpisodeId,
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) {
+        toast.error(data.error);
+      } else {
+        toast.success(
+          `已挂接 ${data.sceneLinks ?? 0} 个场景、${data.propLinks ?? 0} 个道具（共 ${data.shots ?? 0} 镜）`,
+        );
+      }
+      await fetchProject(project.id, activeEpisodeId!);
+    } catch (err) {
+      console.error("Attach assets error:", err);
+      toast.error(t("common.generationFailed"));
+    }
+    setAttachingAssets(false);
   }
 
   async function handleBatchPropImages() {
@@ -1335,6 +1368,20 @@ export default function EpisodeStoryboardPage() {
                 <ImageIcon className="h-3.5 w-3.5" />
               )}
               {t("project.batchPropImages")}
+            </Button>
+            <Button
+              onClick={handleAttachAssets}
+              disabled={anyGenerating || totalShots === 0 || attachingAssets}
+              variant="outline"
+              size="sm"
+              title="把镜头重新挂到已提取的场景和道具上（重新提取清单后用）"
+            >
+              {attachingAssets ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              重新挂接道具/场景
             </Button>
           </div>
 
