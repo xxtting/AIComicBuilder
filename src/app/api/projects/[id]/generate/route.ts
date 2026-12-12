@@ -938,6 +938,7 @@ async function handleSceneExtract(
     type: "scene_extract",
     projectId,
     priority: 6,
+    dedupe: true,
     payload: { projectId, episodeId, userId },
   });
   console.log(`[SceneExtract] Queued scene_extract task ${task.id}`);
@@ -959,6 +960,7 @@ async function handleSceneImage(
     type: "scene_image",
     projectId,
     priority: 5,
+    dedupe: true,
     payload: { sceneId, projectId, userId },
   });
   console.log(`[SceneImage] Queued scene_image task ${task.id}`);
@@ -986,6 +988,7 @@ async function handleBatchSceneImage(
       type: "scene_image",
       projectId,
       priority: 5,
+      dedupe: true,
       payload: { sceneId: scene.id, projectId, userId },
     });
     taskIds.push(task.id);
@@ -1014,6 +1017,7 @@ async function handlePropExtract(
     type: "prop_extract",
     projectId,
     priority: 6,
+    dedupe: true,
     payload: { projectId, episodeId, userId },
   });
   console.log(`[PropExtract] Queued prop_extract task ${task.id}`);
@@ -1035,6 +1039,7 @@ async function handlePropImage(
     type: "prop_image",
     projectId,
     priority: 5,
+    dedupe: true,
     payload: { propId, projectId, userId },
   });
   console.log(`[PropImage] Queued prop_image task ${task.id}`);
@@ -1062,6 +1067,7 @@ async function handleBatchPropImage(
       type: "prop_image",
       projectId,
       priority: 5,
+      dedupe: true,
       payload: { propId: prop.id, projectId, userId },
     });
     taskIds.push(task.id);
@@ -1099,6 +1105,7 @@ async function handleSingleCharacterImage(
       type: "character_image",
       projectId,
       priority: 5,
+      dedupe: true,
       payload: { characterId, projectId, userId },
     });
     console.log(`[SingleCharacterImage] Queued character_image task ${task.id}`);
@@ -1867,6 +1874,8 @@ async function handleBatchFrameGenerate(
         // Rendering needs a live ComfyUI box. A long outage must not burn the
         // task: retry with backoff for a long time instead.
         maxRetries: 50,
+        // Clicking "批量生成首尾帧" twice must not render every shot twice.
+        dedupe: true,
         payload: {
           shotId: shot.id,
           projectId,
@@ -2319,6 +2328,8 @@ async function handleBatchVideoGenerate(
         projectId,
         episodeId: episodeId ?? shot.episodeId ?? undefined,
         maxRetries: 50,
+        // Same rule as frames: a second click reuses the queued task.
+        dedupe: true,
         payload: {
           shotId: shot.id,
           projectId,
@@ -4219,6 +4230,7 @@ async function handleGenerateKeyframePrompts(
       type: "keyframe_prompt_generate",
       projectId,
       episodeId,
+      dedupe: true,
       // Prompt tasks run before render tasks: rendering a frame without its
       // prompt wastes GPU time and queues behind hundreds of other renders.
       priority: 10,

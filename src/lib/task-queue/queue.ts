@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
-import { eq, asc, sql } from "drizzle-orm";
+import { eq, asc, sql, and, inArray } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
 import { notifyTaskEvent } from "./events";
 import type { TaskType } from "./types";
@@ -12,6 +12,81 @@ import type { TaskType } from "./types";
 type TaskStatusColumn = (typeof tasks.$inferInsert)["status"];
 const CANCELLED_STATUS = "cancelled" as TaskStatusColumn;
 
+/**
+ * Stable JSON: object keys sorted, so two payloads that differ only in key
+ * order hash to the same string.
+ */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+}
+
+function parsePayload(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export interface TaskWork {
+  type: string;
+  projectId?: string | null;
+  episodeId?: string | null;
+  payload?: unknown;
+}
+
+/**
+ * Does this existing task do exactly the same work as the task we want to
+ * queue? Pure, so it can be unit tested without a database.
+ */
+export function isSameTaskWork(
+  row: TaskWork,
+  target: TaskWork,
+): boolean {
+  if (row.type !== target.type) return false;
+  if ((row.projectId ?? null) !== (target.projectId ?? null)) return false;
+  if ((row.episodeId ?? null) !== (target.episodeId ?? null)) return false;
+  return (
+    stableStringify(parsePayload(row.payload)) ===
+    stableStringify(target.payload)
+  );
+}
+
+/**
+ * Find an active task that would do exactly the same work.
+ *
+ * Clicking "批量生成" twice (or a double click, or a retry after a timeout)
+ * used to queue the whole batch twice, and every duplicate burned real GPU
+ * time on images the user already had.
+ *
+ * A task counts as a duplicate when it is still pending/running, has the same
+ * type, project, episode and an identical payload.
+ */
+async function findDuplicateTask(params: {
+  type: NonNullable<TaskType>;
+  projectId?: string;
+  episodeId?: string;
+  payload?: unknown;
+}) {
+  if (!params.projectId) return null;
+  const rows = await db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.type, params.type),
+        eq(tasks.projectId, params.projectId),
+        inArray(tasks.status, ["pending", "running"]),
+      ),
+    );
+  return rows.find((row) => isSameTaskWork(row, params)) ?? null;
+}
+
 export async function enqueueTask(params: {
   type: NonNullable<TaskType>;
   projectId?: string;
@@ -21,7 +96,16 @@ export async function enqueueTask(params: {
   episodeId?: string;
   /** Higher runs first. */
   priority?: number;
+  /**
+   * When true, an identical pending/running task is reused instead of
+   * queueing a second copy.
+   */
+  dedupe?: boolean;
 }) {
+  if (params.dedupe) {
+    const existing = await findDuplicateTask(params);
+    if (existing) return existing;
+  }
   const id = genId();
   const [task] = await db
     .insert(tasks)
