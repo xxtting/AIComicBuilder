@@ -1,3 +1,4 @@
+import path from "node:path";
 import { db } from "@/lib/db";
 import { userModelSettings } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -119,7 +120,51 @@ export async function resolveStoredModelConfig(
     (await loadStoredModelSettings(userId)) ??
     (await loadStoredModelSettings(""));
   if (!state) return null;
-  return modelConfigFromState(state);
+  const config = modelConfigFromState(state);
+  await warnOnWorkflowDrift(config);
+  return config;
+}
+
+/**
+ * The stored ComfyUI workflow is a SNAPSHOT of the template file. When the
+ * template is improved (8bit model, fewer steps) but the saved copy is not,
+ * every render silently keeps using the old settings — which is exactly
+ * what happened here: the templates said Q8_0/4 steps while the database
+ * still said Q4_K_M/25 steps.
+ *
+ * This does not change the behaviour (the saved copy is the user's own
+ * setting), it only makes the drift visible.
+ */
+async function warnOnWorkflowDrift(config: ModelConfigPayload): Promise<void> {
+  const checks: Array<{ template: string; workflow?: string }> = [
+    {
+      template: "templates/comfyui/qwen-image-2.1-turbo-ref.json",
+      workflow: config.image?.workflow,
+    },
+  ];
+  for (const check of checks) {
+    if (!check.workflow) continue;
+    try {
+      const { readFile } = await import("node:fs/promises");
+      const template = await readFile(
+        path.join(process.cwd(), check.template),
+        "utf8",
+      );
+      if (template.trim() === check.workflow.trim()) continue;
+      const pick = (s: string) =>
+        [
+          ...new Set(
+            s.match(/"unet_name":\s*"[^"]+"|"steps":\s*\d+/g) ?? [],
+          ),
+        ].join(", ");
+      console.warn(
+        `[model-config] stored workflow differs from ${check.template} (`,
+        `stored: ${pick(check.workflow)} | template: ${pick(template)})`,
+      );
+    } catch {
+      // Template file missing — nothing to compare against.
+    }
+  }
 }
 
 /**
