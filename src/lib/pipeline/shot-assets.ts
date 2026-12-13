@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { props as propTable, scenes as sceneTable, shotProps, shots } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { id as genId } from "@/lib/id";
+import { matchSceneByText } from "@/lib/scene-matcher";
 
 /** Aliases are stored as a JSON string (or a plain array in some rows). */
 export function safeParseAliases(value: string[] | string | null | undefined): string[] {
@@ -85,6 +86,17 @@ export async function attachSceneAndProps(params: {
     // The name may appear in the frame description instead of the field.
     const byText = sceneRows.find((sc) => shotText.includes(sc.title));
     if (byText) sceneId = byText.id;
+  }
+  if (!sceneId && sceneRows.length > 1) {
+    // Titles are "地点·子空间" while the shot says it in words, so the exact
+    // match above rarely fires. Score the scenes by their specific tokens.
+    const scored = matchSceneByText(shotText, sceneRows);
+    if (scored) {
+      sceneId = scored.scene.id;
+      console.log(
+        `[ShotAssets] scene matched by tokens: ${scored.scene.title} (${scored.matched.join("、")})`,
+      );
+    }
   }
   if (sceneId) {
     await db.update(shots).set({ sceneId }).where(eq(shots.id, shotId));

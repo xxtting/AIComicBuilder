@@ -66,7 +66,8 @@ import {
 } from "@/lib/ai/prompts/frame-generate";
 import { buildSceneFramePrompt } from "@/lib/ai/prompts/scene-frame-generate";
 import { resolveImageProvider, resolveVideoProvider, resolveAIProvider } from "@/lib/ai/provider-factory";
-import { buildVideoPrompt, buildReferenceVideoPrompt } from "@/lib/ai/prompts/video-generate";
+import { buildVideoPrompt, buildReferenceVideoPrompt, extractMotionBeats } from "@/lib/ai/prompts/video-generate";
+import { loadSceneContractData } from "@/lib/scene-contract-data";
 import { buildRefVideoPromptRequest } from "@/lib/ai/prompts/ref-video-prompt-generate";
 import { buildCharacterTurnaroundPrompt } from "@/lib/ai/prompts/character-image";
 import { generateCharacterTurnaround } from "@/lib/pipeline/character-image";
@@ -2363,11 +2364,26 @@ async function handleSingleVideoGenerate(
         visualHint,
       };
     });
+    const sceneContractSingle = await loadSceneContractData({
+      projectId,
+      episodeId: shot.episodeId,
+      sceneId: shot.sceneId,
+      sequence: shot.sequence,
+      shotSceneDescription: shot.prompt,
+    });
+    const singleBeats = extractMotionBeats(shot.motionScript || "");
     const videoPrompt = shot.videoPrompt || buildVideoPrompt({
       videoScript,
       cameraDirection: shot.cameraDirection || "static",
-      startFrameDesc: shotView.startFrameDesc ?? undefined,
-      endFrameDesc: shotView.endFrameDesc ?? undefined,
+      scene: sceneContractSingle.scene
+        ? {
+            ...sceneContractSingle.scene,
+            previousSceneTitle: sceneContractSingle.previousSceneTitle,
+            shotSceneDescription: sceneContractSingle.shotSceneDescription,
+          }
+        : null,
+      startFrameDesc: singleBeats.start ?? shotView.startFrameDesc ?? undefined,
+      endFrameDesc: singleBeats.end ?? shotView.endFrameDesc ?? undefined,
       duration: effectiveDuration,
       characters: shotCharacters,
       dialogues: dialogueList.length > 0 ? dialogueList : undefined,
@@ -2523,9 +2539,23 @@ async function handleBatchVideoGenerate(
           };
         });
 
+        const sceneContractBatch = await loadSceneContractData({
+          projectId,
+          episodeId: shot.episodeId,
+          sceneId: shot.sceneId,
+          sequence: shot.sequence,
+          shotSceneDescription: shot.prompt,
+        });
         const videoPrompt = shot.videoPrompt || buildVideoPrompt({
           videoScript,
           cameraDirection: shot.cameraDirection || "static",
+          scene: sceneContractBatch.scene
+            ? {
+                ...sceneContractBatch.scene,
+                previousSceneTitle: sceneContractBatch.previousSceneTitle,
+                shotSceneDescription: sceneContractBatch.shotSceneDescription,
+              }
+            : null,
           startFrameDesc: shotLegacy?.startFrameDesc ?? undefined,
           endFrameDesc: shotLegacy?.endFrameDesc ?? undefined,
           duration: effectiveDuration,
@@ -3606,6 +3636,10 @@ async function handleBatchVideoPrompt(
   const textProvider = resolveAIProvider(modelConfig);
   const refVideoSystem = await resolvePrompt("ref_video_prompt", { userId, projectId });
   const videoMaxDuration = getModelMaxDuration(modelConfig?.video?.modelId);
+  // The keyframe path builds the prompt from the slots (the user can edit
+  // them on the settings page); the reference path asks the LLM for a
+  // Seedance prompt instead.
+  const videoSlots = await resolveSlotContents("video_generate", { userId, projectId });
 
   console.log(`[BatchVideoPrompt] Processing ${eligible.length} shots (${batchShots.length} total, ${batchCharacters.length} chars, mode=${batchGenMode})`);
   const bvpStartTime = Date.now();
@@ -3673,23 +3707,60 @@ async function handleBatchVideoPrompt(
           index: i + 1,
           visualHint: c.visualHint,
         }));
-        const sceneFrameInfos = visionFrames.map((_, i) => {
-          const name = sceneMetaList[i]?.sceneName || (visionFrames.length > 1 ? `场景-${i + 1}` : `场景`);
-          return { label: name, index: batchCharsWithRefs.length + i + 1 };
-        });
-        const promptRequest = buildRefVideoPromptRequest({
-          motionScript: motionContext,
-          cameraDirection: shot.cameraDirection || "static",
-          duration: effectiveDuration,
-          characters: characterRefInfos,
-          sceneFrames: sceneFrameInfos,
-          dialogues: dialogueList.length > 0 ? dialogueList : undefined,
-        });
-        const rawPrompt = await textProvider.generateText(promptRequest, {
-          systemPrompt: refVideoSystem,
-          images: visionFrames,
-        });
-        const videoPrompt = `Duration: ${effectiveDuration}s.\n\n${rawPrompt.trim()}`;
+        let videoPrompt: string;
+        if (batchGenMode === "reference") {
+          const sceneFrameInfos = visionFrames.map((_, i) => {
+            const name = sceneMetaList[i]?.sceneName || (visionFrames.length > 1 ? `场景-${i + 1}` : `场景`);
+            return { label: name, index: batchCharsWithRefs.length + i + 1 };
+          });
+          const promptRequest = buildRefVideoPromptRequest({
+            motionScript: motionContext,
+            cameraDirection: shot.cameraDirection || "static",
+            duration: effectiveDuration,
+            characters: characterRefInfos,
+            sceneFrames: sceneFrameInfos,
+            dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+          });
+          const rawPrompt = await textProvider.generateText(promptRequest, {
+            systemPrompt: refVideoSystem,
+            images: visionFrames,
+          });
+          videoPrompt = `Duration: ${effectiveDuration}s.\n\n${rawPrompt.trim()}`;
+        } else {
+          // Keyframe mode interpolates BETWEEN the two frames: the prompt has
+          // to describe the motion and the place. Writing a "@图片N" reference
+          // prompt here (as the reference branch does) is wrong for the
+          // keyframe model and it was the reason the clips drifted.
+          const sceneContract = await loadSceneContractData({
+            projectId,
+            episodeId: shot.episodeId,
+            sceneId: shot.sceneId,
+            sequence: shot.sequence,
+            shotSceneDescription: shot.prompt,
+          });
+          const keyframeBeats = extractMotionBeats(shot.motionScript || "");
+          videoPrompt = buildVideoPrompt({
+            videoScript: shot.videoScript || shot.motionScript || shot.prompt || "",
+            cameraDirection: shot.cameraDirection || "static",
+            startFrameDesc: keyframeBeats.start ?? shotLegacy?.startFrameDesc ?? undefined,
+            endFrameDesc: keyframeBeats.end ?? shotLegacy?.endFrameDesc ?? undefined,
+            duration: effectiveDuration,
+            characters: batchCharsWithRefs.map((c) => ({
+              name: c.name,
+              visualHint: c.visualHint,
+            })),
+            dialogues: dialogueList.length > 0 ? dialogueList : undefined,
+            soundDesign: shot.soundDesign,
+            scene: sceneContract.scene
+              ? {
+                  ...sceneContract.scene,
+                  previousSceneTitle: sceneContract.previousSceneTitle,
+                  shotSceneDescription: sceneContract.shotSceneDescription,
+                }
+              : null,
+            slotContents: videoSlots,
+          });
+        }
         await db.update(shots).set({ videoPrompt }).where(eq(shots.id, shot.id));
         console.log(`[BatchVideoPrompt] Shot ${shot.sequence} done (${((Date.now() - shotStart) / 1000).toFixed(1)}s, ${visionFrames.length} frames)`);
         return { shotId: shot.id, status: "ok" };

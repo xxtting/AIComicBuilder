@@ -1,4 +1,9 @@
 import { getPromptDefinition } from "./registry";
+import {
+  buildSceneContract,
+  CONTINUITY_CONTRACT,
+  type SceneContractInput,
+} from "./scene-contract";
 
 type CharacterRef = { name: string; visualHint?: string | null };
 
@@ -285,17 +290,45 @@ export function buildReferenceVideoPrompt(params: {
   return lines.join("\n");
 }
 
+/**
+ * The motion script is written as "0-2秒：… 2-4秒：…". The first and the
+ * last beat describe the states the two frames have to match, so they are
+ * the right thing to put into the frame anchors.
+ *
+ * The frame asset's own prompt was used there before, but that is the FULL
+ * image prompt (style preamble + scene description + rules + reference map,
+ * 800+ characters each). Repeating it twice buried the motion instruction
+ * and diluted it.
+ */
+export function extractMotionBeats(motionScript: string): {
+  start?: string;
+  end?: string;
+} {
+  if (!motionScript) return {};
+  const beats = motionScript
+    .split(/(?=\d{1,2}\s*[-–—~至]\s*\d{1,2}\s*秒)/u)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  if (beats.length < 2) return {};
+  return { start: beats[0], end: beats[beats.length - 1] };
+}
+
 export function buildVideoPrompt(params: {
   videoScript: string;
   cameraDirection: string;
   startFrameDesc?: string;
   endFrameDesc?: string;
-  sceneDescription?: string;       // kept for call-site compatibility, not used in output
+  sceneDescription?: string;       // the shot's own scene description
   duration?: number;
   characters?: CharacterRef[];
   dialogues?: Array<{ characterName: string; text: string; offscreen?: boolean; visualHint?: string; delivery?: string }>;
   soundDesign?: string | null;
   slotContents?: Record<string, string>;
+  /**
+   * Where this shot happens. Without it the video model rebuilds the room,
+   * swaps the light and breaks the continuity with the neighbouring shots.
+   */
+  scene?: SceneContractInput | null;
 }): string {
   const lang = detectLanguage(params.videoScript);
   const L = getLabels(lang);
@@ -333,6 +366,27 @@ export function buildVideoPrompt(params: {
   );
   if (motionOnlyRules) {
     lines.push(motionOnlyRules);
+    lines.push(``);
+  }
+
+  // Where we are, and what must not change while the camera moves.
+  const sceneContract = buildSceneContract({
+    ...(params.scene ?? {}),
+    shotSceneDescription: params.scene?.shotSceneDescription ?? params.sceneDescription ?? undefined,
+  });
+  if (sceneContract) {
+    lines.push(sceneContract);
+    lines.push(``);
+  }
+  // One continuous take, no teleporting, no wardrobe swaps.
+  const continuityContract = resolveSlot(
+    params.slotContents,
+    "video_generate",
+    "continuity_contract",
+    CONTINUITY_CONTRACT,
+  );
+  if (continuityContract) {
+    lines.push(continuityContract);
     lines.push(``);
   }
 

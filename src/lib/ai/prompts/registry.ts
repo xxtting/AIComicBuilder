@@ -16,6 +16,7 @@ import {
   motionOnlyBlock,
   audioLayerBlock,
 } from "./blocks";
+import { CONTINUITY_CONTRACT } from "./scene-contract";
 
 // ── Types ────────────────────────────────────────────────
 
@@ -1684,6 +1685,13 @@ const VIDEO_FRAME_ANCHORS = `[帧锚点]
 
 const VIDEO_MOTION_ONLY_RULES = `${motionOnlyBlock()}`;
 
+/**
+ * The continuity contract of a shot: one continuous take, no teleporting,
+ * no wardrobe swaps. Editable on the settings page — it is a slot, not a
+ * hard-coded string.
+ */
+const VIDEO_CONTINUITY_CONTRACT = CONTINUITY_CONTRACT;
+
 const VIDEO_DIALOGUE_DIALECT = `${dialogueDialectBlock()}`;
 
 const videoGenerateDef: PromptDefinition = {
@@ -1694,6 +1702,7 @@ const videoGenerateDef: PromptDefinition = {
   slots: [
     slot("interpolation_header", VIDEO_INTERPOLATION_HEADER, true),
     slot("motion_only_rules", VIDEO_MOTION_ONLY_RULES, true),
+    slot("continuity_contract", VIDEO_CONTINUITY_CONTRACT, true),
     slot("dialogue_format", VIDEO_DIALOGUE_FORMAT, true),
     slot("dialogue_dialect", VIDEO_DIALOGUE_DIALECT, true),
     slot("frame_anchors", VIDEO_FRAME_ANCHORS, true),
@@ -1705,6 +1714,8 @@ const videoGenerateDef: PromptDefinition = {
       r("interpolation_header"),
       "",
       r("motion_only_rules"),
+      "",
+      r("continuity_contract"),
       "",
       r("dialogue_format"),
       "",

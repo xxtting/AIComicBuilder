@@ -4,7 +4,8 @@ import { shots, characters, dialogues, storyboardVersions } from "@/lib/db/schem
 import { resolveVideoProvider, resolveAIProvider } from "@/lib/ai/provider-factory";
 import type { ModelConfigPayload } from "@/lib/ai/provider-factory";
 import { checkVideoQuality } from "./video-quality-check";
-import { buildVideoPrompt } from "@/lib/ai/prompts/video-generate";
+import { buildVideoPrompt, extractMotionBeats } from "@/lib/ai/prompts/video-generate";
+import { loadSceneContractData } from "@/lib/scene-contract-data";
 import { resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { getModelMaxDuration } from "@/lib/ai/model-limits";
 import { eq } from "drizzle-orm";
@@ -81,11 +82,34 @@ export async function handleVideoGenerate(task: Task) {
     .where(eq(dialogues.shotId, payload.shotId))
     .orderBy(dialogues.sequence);
 
-  const prompt = buildVideoPrompt({
+  // Where the shot happens — the video prompt has to pin the room, the light
+  // and the fixed fixtures, otherwise the model rebuilds the scene and the
+  // clip stops matching its neighbours.
+  const sceneContractData = await loadSceneContractData({
+    projectId: shot.projectId,
+    episodeId: shot.episodeId,
+    sceneId: shot.sceneId,
+    sequence: shot.sequence,
+    shotSceneDescription: shot.prompt,
+  });
+
+  // A stored prompt (written by the batch prompt step) wins; otherwise the
+  // prompt is built here — with the scene and continuity contracts.
+  const motionBeats = extractMotionBeats(shot.motionScript || "");
+  const prompt = shot.videoPrompt || buildVideoPrompt({
     videoScript,
     cameraDirection: shot.cameraDirection || "static",
-    startFrameDesc: firstFrameAsset?.prompt ?? undefined,
-    endFrameDesc: lastFrameAsset?.prompt ?? undefined,
+    // The beats describe the states the frames must match; the asset prompt
+    // is the whole image prompt and would only repeat the scene.
+    startFrameDesc: motionBeats.start ?? firstFrameAsset?.prompt ?? undefined,
+    endFrameDesc: motionBeats.end ?? lastFrameAsset?.prompt ?? undefined,
+    scene: sceneContractData.scene
+      ? {
+          ...sceneContractData.scene,
+          previousSceneTitle: sceneContractData.previousSceneTitle,
+          shotSceneDescription: sceneContractData.shotSceneDescription,
+        }
+      : null,
     duration: effectiveDuration,
     characters: projectCharacters,
     slotContents: videoSlots,
