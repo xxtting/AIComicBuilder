@@ -48,6 +48,31 @@ import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset
 type RefKind = "char" | "scene" | "prop" | "anchor";
 
 /**
+ * Turn a CHARACTER SHEET description into something usable inside a shot.
+ *
+ * The sheet description says things like "自然站立，正面朝向观众，双脚与肩
+ * 同宽…平静中性表情" — a mannequin pose for the sheet. Handed to the image
+ * model in a shot it makes every character stand like a catalogue model,
+ * which is how a two-person shot turned into a line-up of six.
+ *
+ * Measured: same prompt, same references, with the character descriptions
+ * removed → one person in a proper scene; with them → a row of duplicates.
+ */
+function toShotAppearance(description: string): string {
+  let d = description || "";
+  // The sheet marker ("character sheet, full body, eye level").
+  d = d.replace(/角色设定采用平视全身镜头[—–-]*/g, "");
+  // The neutral standing pose.
+  d = d.replace(/自然站立，正面朝向观众[^。]*。/g, "");
+  d = d.replace(/自然站立[^。]*。/g, "");
+  d = d.replace(/站立设定中/g, "");
+  d = d.replace(/静态时/g, "");
+  d = d.replace(/\s*；\s*。/g, "。");
+  d = d.replace(/^\s*[，、；]\s*/, "");
+  return d.trim();
+}
+
+/**
  * The reference map MUST follow the order the images are actually pushed in.
  *
  * The images go out as [characters..., scene, props...] (plus the previous
@@ -329,7 +354,7 @@ export async function handleFrameGenerate(task: Task) {
   const characterDescParts: string[] = [];
   const charactersForFrame = relevantChars.length > 0 ? relevantChars : [];
   for (const c of charactersForFrame) {
-    let description = c.description;
+    let description = toShotAppearance(c.description ?? "");
     const costumeId = costumeOverrides[c.id];
     if (costumeId) {
       const [costume] = await db
@@ -351,7 +376,7 @@ export async function handleFrameGenerate(task: Task) {
     charactersForFrame.length > 0
       ? `\n\n=== 本镜头人物（严格）===\n本镜头只有 ${charactersForFrame.length} 个人：${charactersForFrame
           .map((c) => c.name)
-          .join("、")}。\n每人只出现一次。禁止把同一个人重复画成多个，禁止并排复制，禁止角色设定表式的排列。\n`
+          .join("、")}。\n每人只出现一次。禁止把同一个人重复画成多个，禁止并排复制，禁止角色设定表式的排列。\n不要把人画成设定表里的站姿（不要正面站立直视镜头、不要平摊双脚并排站），姿态、视线、动作一律按本镜头的画面描述来。\n`
       : "";
 
   // Cap the number of visual anchors per render.
