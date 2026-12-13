@@ -757,6 +757,10 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
         method: "POST",
         headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
         body: form,
+        // Without a deadline this request can hang forever and the single
+        // task worker stops picking up anything else — it happened here: one
+        // stalled upload froze the whole frame queue for 88 minutes.
+        signal: AbortSignal.timeout(120_000),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
