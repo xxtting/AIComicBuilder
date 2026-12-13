@@ -351,33 +351,6 @@ export async function handleFrameGenerate(task: Task) {
   // Only the characters that are IN this frame. Describing a character that
   // the frame does not contain makes the model paint them anyway — that is
   // how empty shots ended up full of people.
-  const characterDescParts: string[] = [];
-  const charactersForFrame = relevantChars.length > 0 ? relevantChars : [];
-  for (const c of charactersForFrame) {
-    let description = toShotAppearance(c.description ?? "");
-    const costumeId = costumeOverrides[c.id];
-    if (costumeId) {
-      const [costume] = await db
-        .select()
-        .from(characterCostumes)
-        .where(eq(characterCostumes.id, costumeId));
-      if (costume?.description) {
-        description = `${c.description}. Current outfit: ${costume.description}`;
-      }
-    }
-    let desc = `${c.name}: ${description}`;
-    if (c.performanceStyle) {
-      desc += ` [Performance: ${c.performanceStyle}]`;
-    }
-    characterDescParts.push(desc);
-  }
-  const characterDescriptions = characterDescParts.join("\n");
-  const frameCastLine =
-    charactersForFrame.length > 0
-      ? `\n\n=== 本镜头人物（严格）===\n本镜头只有 ${charactersForFrame.length} 个人：${charactersForFrame
-          .map((c) => c.name)
-          .join("、")}。\n每人只出现一次。禁止把同一个人重复画成多个，禁止并排复制，禁止角色设定表式的排列。\n不要把人画成设定表里的站姿（不要正面站立直视镜头、不要平摊双脚并排站），姿态、视线、动作一律按本镜头的画面描述来。\n`
-      : "";
 
   // Cap the number of visual anchors per render.
   //
@@ -478,6 +451,43 @@ export async function handleFrameGenerate(task: Task) {
     usedRefs.map((c) => prepareCharacterReference(c.referenceImage as string)),
   );
   const charRefImages = preparedRefs;
+
+  const characterDescParts: string[] = [];
+  const charactersForFrame = relevantChars.length > 0 ? relevantChars : [];
+  for (const c of charactersForFrame) {
+    // When the frame carries a reference photo of this character, the photo
+    // IS the identity. The sheet description then only adds noise — it also
+    // carries "variant" clauses ("剧情后段取得的另一张新纸…") that made the
+    // model render a four-view turnaround instead of a shot.
+    const hasRef = usedRefs.some((r) => r.id === c.id);
+    let description = hasRef
+      ? `外貌以参考图为准${
+          c.visualHint ? `（识别特征：${c.visualHint}）` : ""
+        }`
+      : toShotAppearance(c.description ?? "");
+    const costumeId = costumeOverrides[c.id];
+    if (costumeId) {
+      const [costume] = await db
+        .select()
+        .from(characterCostumes)
+        .where(eq(characterCostumes.id, costumeId));
+      if (costume?.description) {
+        description = `${c.description}. Current outfit: ${costume.description}`;
+      }
+    }
+    let desc = `${c.name}: ${description}`;
+    if (c.performanceStyle) {
+      desc += ` [Performance: ${c.performanceStyle}]`;
+    }
+    characterDescParts.push(desc);
+  }
+  const characterDescriptions = characterDescParts.join("\n");
+  const frameCastLine =
+    charactersForFrame.length > 0
+      ? `\n\n=== 本镜头人物（严格）===\n本镜头只有 ${charactersForFrame.length} 个人：${charactersForFrame
+          .map((c) => c.name)
+          .join("、")}。\n每人只出现一次。禁止把同一个人重复画成多个，禁止并排复制，禁止角色设定表式的排列。\n不要把人画成设定表里的站姿（不要正面站立直视镜头、不要平摊双脚并排站），姿态、视线、动作一律按本镜头的画面描述来。\n`
+      : "";
   const propRefImages = (
     await Promise.all(
       usedProps.map(async (p) => {
