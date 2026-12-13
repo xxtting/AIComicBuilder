@@ -44,6 +44,10 @@ export async function prepareCharacterReference(refPath: string): Promise<string
     const out = path.join(cacheDir, `${hash}.png`);
     if (fs.existsSync(out)) return out;
 
+    // Cut the white studio backdrop out and drop the figure onto a dark
+    // neutral ground. A person on a white studio background reads as a
+    // "model sheet" to the image model, and it answers with a line-up of
+    // copies instead of a single character inside the scene.
     await new Promise<void>((resolve, reject) => {
       execFile(
         "ffmpeg",
@@ -53,8 +57,11 @@ export async function prepareCharacterReference(refPath: string): Promise<string
           "-y",
           "-i",
           refPath,
-          "-vf",
-          `crop=${cropW}:${cropH}:${cropX}:${cropY}`,
+          "-filter_complex",
+          `[0:v]crop=${cropW}:${cropH}:${cropX}:${cropY},colorkey=0xFFFFFF:0.14:0.06[fg];` +
+            `color=c=0x2b2724:s=${cropW}x${cropH}[bg];[bg][fg]overlay=format=auto`,
+          "-frames:v",
+          "1",
           out,
         ],
         (err) => (err ? reject(err) : resolve()),
