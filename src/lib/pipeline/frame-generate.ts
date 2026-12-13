@@ -45,27 +45,42 @@ import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset
  * character, <image2> the second and so on. Without this map the model has
  * no way to know which face belongs to which name.
  */
-function buildReferenceMap(
-  chars: Array<{ id: string; name: string }>,
-  props: Array<{ id: string; name: string }> = [],
-): string {
-  const lines = chars.map((c, i) => `<image${i + 1}> = 角色 ${c.name}`);
-  const propLines = props.map(
-    (p, i) =>
-      `<image${chars.length + i + 1}> = 道具 ${p.name}（参考图是这件物品的单视角照片，只用来锁定造型、材质与磨损）`,
-  );
-  const out = ["", "=== 参考图对应关系 ===", ...lines, ...propLines];
-  if (chars.length || props.length) {
-    out.push("（只输出一张画面，不要画成多格设定表，不要并排画多个视角或多个物体）");
-  }
+type RefKind = "char" | "scene" | "prop" | "anchor";
+
+/**
+ * The reference map MUST follow the order the images are actually pushed in.
+ *
+ * The images go out as [characters..., scene, props...] (plus the previous
+ * frame first for the last frame), while the map used to be built as
+ * [characters..., props...]. The model was therefore told that image2 was
+ * the ceramic bowl when image2 was the scene plate — a contradiction that
+ * made it paint crowds of duplicated people instead of the shot.
+ */
+function buildReferenceMap(entries: Array<{ kind: RefKind; label: string }>): string {
+  if (!entries.length) return "";
+  const out = ["", "=== 参考图对应关系 ==="];
+  entries.forEach((e, i) => {
+    if (e.kind === "char") {
+      out.push(`<image${i + 1}> = 角色 ${e.label}（单张正面照，锁定脸、发型、服装）`);
+    } else if (e.kind === "scene") {
+      out.push(`<image${i + 1}> = 场景母图「${e.label}」（只用来锁定这个地点的建筑结构与陈设）`);
+    } else if (e.kind === "prop") {
+      out.push(`<image${i + 1}> = 道具 ${e.label}（单视角照片，只用来锁定造型、材质与磨损）`);
+    } else {
+      out.push(`<image${i + 1}> = ${e.label}（视觉锚点，与它保持同一构图与人物）`);
+    }
+  });
+  out.push("（只输出一张画面，不要画成多格设定表，不要并排画多个视角或多个物体）");
+  const chars = entries.filter((e) => e.kind === "char").map((e) => e.label);
+  const props = entries.filter((e) => e.kind === "prop").map((e) => e.label);
   if (chars.length) {
     out.push(
-      `（画面中出现的${chars.map((c) => c.name).join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
+      `（画面中出现的${chars.join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
     );
   }
   if (props.length) {
     out.push(
-      `（画面中的${props.map((p) => p.name).join("、")}必须与对应参考图保持同一造型、同一材质、同一磨损与细节，不得替换成另一个同类物品）`,
+      `（画面中的${props.join("、")}必须与对应参考图保持同一造型、同一材质、同一磨损与细节，不得替换成另一个同类物品）`,
     );
   }
   return out.join("\n");
@@ -491,9 +506,22 @@ export async function handleFrameGenerate(task: Task) {
     });
   }
   firstFramePrompt += buildPropIdentityLock(shotPropList);
-  if (usedRefs.length > 0 || usedProps.length > 0) {
-    firstFramePrompt += buildReferenceMap(usedRefs, usedProps);
-  }
+  const firstFrameRefEntries: Array<{ kind: RefKind; label: string; image: string }> = [
+    ...usedRefs.map((c, i) => ({
+      kind: "char" as RefKind,
+      label: c.name,
+      image: charRefImages[i] ?? "",
+    })),
+    ...(usedScene?.referenceImage
+      ? [{ kind: "scene" as RefKind, label: usedScene.title, image: usedScene.referenceImage }]
+      : []),
+    ...usedProps.map((p, i) => ({
+      kind: "prop" as RefKind,
+      label: p.name,
+      image: propRefImages[i] ?? "",
+    })),
+  ].filter((e) => !!e.image);
+  firstFramePrompt += buildReferenceMap(firstFrameRefEntries);
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
     ...imageOpts,
     quality: "hd",
@@ -502,19 +530,11 @@ export async function handleFrameGenerate(task: Task) {
       charactersForFrame.length > 0
         ? `${DEFAULT_NEGATIVE_PROMPT}，多余的人`
         : undefined,
-    referenceImages: [
-      ...charRefImages,
-      ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),
-      ...propRefImages,
-    ],
-    // Labels must line up 1:1 with the images. Using the untruncated
-    // character list here shifted every label once the budget cut a
-    // character, so the model was told a prop image was a person.
-    referenceLabels: [
-      ...usedRefs.map((c) => c.name),
-      ...(usedScene?.referenceImage ? [`场景·${usedScene.title}`] : []),
-      ...usedProps.map((p) => `道具·${p.name}`),
-    ],
+    // The images and the map are built from ONE list, so the labels can
+    // never drift out of order (they did once: the model was told image2
+    // was the ceramic bowl while image2 was the scene plate).
+    referenceImages: firstFrameRefEntries.map((e) => e.image),
+    referenceLabels: firstFrameRefEntries.map((e) => e.label),
     seed: frameSeed,
   });
 
@@ -540,24 +560,35 @@ export async function handleFrameGenerate(task: Task) {
     });
   }
   lastFramePrompt += buildPropIdentityLock(shotPropList);
-  if (usedRefs.length > 0 || usedProps.length > 0) {
-    lastFramePrompt += buildReferenceMap(usedRefs, usedProps);
-  }
+  // (the map is appended after the reference list is known — see below)
   // The last frame is anchored on the FIRST FRAME image, so it spends its
   // reference slots on identity + place: first frame, the character sheet,
   // the scene plate. The props come along through the first frame image and
   // through the identity lock in the prompt — the workflow only has a few
   // reference slots and every extra one costs render time.
-  const lastFrameRefs: Array<{ image: string; label: string }> = [
-    { image: firstFramePath, label: "首帧/First Frame" },
+  const lastFrameRefs: Array<{ image: string; label: string; kind: RefKind }> = [
+    { image: firstFramePath, label: "上一镜首帧", kind: "anchor" as RefKind },
     ...usedRefs
-      .map((c, i) => ({ image: charRefImages[i] ?? "", label: c.name }))
+      .map((c, i) => ({
+        image: charRefImages[i] ?? "",
+        label: c.name,
+        kind: "char" as RefKind,
+      }))
       .filter((r) => !!r.image),
     ...(usedScene?.referenceImage
-      ? [{ image: usedScene.referenceImage, label: `场景·${usedScene.title}` }]
+      ? [
+          {
+            image: usedScene.referenceImage,
+            label: usedScene.title,
+            kind: "scene" as RefKind,
+          },
+        ]
       : []),
   ].filter((r) => !!r.image);
   const lastFrameUsed = lastFrameRefs.slice(0, maxRefs);
+  lastFramePrompt += buildReferenceMap(
+    lastFrameUsed.map((r) => ({ kind: r.kind, label: r.label })),
+  );
 
   const lastFramePath = await ai.generateImage(lastFramePrompt, {
     ...imageOpts,
