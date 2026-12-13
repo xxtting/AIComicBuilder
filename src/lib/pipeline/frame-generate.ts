@@ -4,6 +4,7 @@ import { shots, characters, projects, episodes, characterCostumes, storyboardVer
 import { resolveImageProvider } from "@/lib/ai/provider-factory";
 import { stableSeed } from "@/lib/ai/providers/comfyui";
 import { prepareCharacterReference } from "@/lib/character-reference";
+import { DEFAULT_NEGATIVE_PROMPT } from "@/lib/ai/providers/comfyui";
 import { ratioToImageOpts } from "@/lib/ai/image-options";
 import { resolveTaskModelConfig } from "./resolve-task-model-config";
 
@@ -496,6 +497,11 @@ export async function handleFrameGenerate(task: Task) {
   const firstFramePath = await ai.generateImage(firstFramePrompt, {
     ...imageOpts,
     quality: "hd",
+    // A shot with a known cast must not grow extra people.
+    negativePrompt:
+      charactersForFrame.length > 0
+        ? `${DEFAULT_NEGATIVE_PROMPT}，多余的人`
+        : undefined,
     referenceImages: [
       ...charRefImages,
       ...(usedScene?.referenceImage ? [usedScene.referenceImage] : []),

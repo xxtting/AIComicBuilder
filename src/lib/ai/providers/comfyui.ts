@@ -210,6 +210,16 @@ export const DEFAULT_NEGATIVE_PROMPT = [
   "多余手指",
   "手部畸形",
   "面部畸变",
+  // The reference sheets used to leak their layout into the shot: the model
+  // painted a crowd of copies of the same character instead of one person.
+  "重复人物",
+  "同一个人的多个副本",
+  "人物排成一排",
+  "人群",
+  "角色设定表",
+  "分栏构图",
+  "半透明残影",
+  "双重曝光",
 ].join("，");
 
 /** Default target megapixels for templates that use a ResolutionSelector. */
