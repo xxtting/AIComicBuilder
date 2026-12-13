@@ -279,10 +279,30 @@ export async function handleFrameGenerate(task: Task) {
       ? firstFrameAsset.characters
       : [];
 
-  const relevantChars =
-    storedCharNames.length > 0
+  // Which characters belong to this frame.
+  //
+  // The old fallback ("no character list on the asset row → take the first
+  // three characters of the project") attached people to empty establishing
+  // shots. The model then followed the reference sheet instead of the
+  // prompt and painted a character sheet into a shot that said
+  // "画面内无人物".
+  const noPeopleInFrame =
+    /无人物|无人|空镜|没有人物|不见人物|无人在场/.test(
+      startFrameDescText + "\n" + endFrameDescText,
+    );
+  const namedInFrame = (text: string) =>
+    charsWithRefs.filter((c) => text.includes(c.name));
+
+  const relevantChars = noPeopleInFrame
+    ? []
+    : storedCharNames.length > 0
       ? charsWithRefs.filter((c) => storedCharNames.includes(c.name))
-      : charsWithRefs.slice(0, 3);
+      : [
+          ...new Map(
+            [...namedInFrame(startFrameDescText), ...namedInFrame(endFrameDescText)]
+              .map((c) => [c.id, c]),
+          ).values(),
+        ];
 
   // Cap the number of visual anchors per render.
   //

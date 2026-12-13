@@ -22,6 +22,47 @@ const uploadDir = process.env.UPLOAD_DIR || "./uploads";
  * The mp3 files are written next to the project and stored on the dialogue
  * row (audioUrl), so the assembly step can lay them onto the timeline.
  */
+/** Minimum gap between two TTS calls (MiniMax RPM quota). */
+const TTS_MIN_INTERVAL_MS = Number(
+  process.env.VOICE_MIN_INTERVAL_MS ?? 1200,
+);
+
+/** How many times a rate-limited line is retried. */
+const TTS_MAX_ATTEMPTS = Number(process.env.VOICE_MAX_ATTEMPTS ?? 4);
+
+function isRateLimited(message: string): boolean {
+  return /rate limit|1002|RPM|too many requests/i.test(message);
+}
+
+/**
+ * Call the TTS endpoint, spacing the calls out and retrying the lines the
+ * provider rejected because of its rate limit.
+ */
+async function synthesizeWithBackoff(
+  params: Parameters<typeof synthesizeSpeech>[0],
+  minIntervalMs: number,
+) {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= TTS_MAX_ATTEMPTS; attempt++) {
+    try {
+      return await synthesizeSpeech(params);
+    } catch (err) {
+      lastError = err;
+      const message = err instanceof Error ? err.message : String(err);
+      if (!isRateLimited(message) || attempt === TTS_MAX_ATTEMPTS) {
+        throw err;
+      }
+      // Linear-ish backoff: the quota refills per minute.
+      const wait = Math.min(minIntervalMs * attempt * 2, 15000);
+      console.warn(
+        `[VoiceGenerate] rate limited (attempt ${attempt}/${TTS_MAX_ATTEMPTS}), retrying in ${wait}ms`,
+      );
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  throw lastError;
+}
+
 export async function handleVoiceGenerate(task: Task) {
   const payload = task.payload as {
     projectId: string;
@@ -76,6 +117,9 @@ export async function handleVoiceGenerate(task: Task) {
   fs.mkdirSync(outDir, { recursive: true });
 
   let generated = 0;
+  // Keeps the calls apart in time so the provider's per-minute quota is
+  // never hit. Without it a whole episode of dialogue fails at once.
+  let lastCallAt = 0;
   let skipped = 0;
   const failures: Array<{ id: string; error: string }> = [];
 
@@ -120,13 +164,25 @@ export async function handleVoiceGenerate(task: Task) {
     voice.emotion = row.emotion || undefined;
     const fileName = `${row.dialogueId}.mp3`;
     try {
-      const result = await synthesizeSpeech({
-        text: spoken,
-        voice,
-        apiKey: ttsProvider.apiKey as string,
-        baseUrl: ttsProvider.baseUrl,
-        outputPath: path.join(outDir, fileName),
-      });
+      const sinceLast = Date.now() - lastCallAt;
+      if (lastCallAt && sinceLast < TTS_MIN_INTERVAL_MS) {
+        await new Promise((r) => setTimeout(r, TTS_MIN_INTERVAL_MS - sinceLast));
+      }
+      lastCallAt = Date.now();
+      // MiniMax enforces a per-minute request quota. Firing every line at
+      // once made 44 of 44 lines fail with "rate limit exceeded(RPM)",
+      // which lost the whole episode's dialogue. Throttle, and retry the
+      // lines that hit the quota.
+      const result = await synthesizeWithBackoff(
+        {
+          text: spoken,
+          voice,
+          apiKey: ttsProvider.apiKey as string,
+          baseUrl: ttsProvider.baseUrl,
+          outputPath: path.join(outDir, fileName),
+        },
+        TTS_MIN_INTERVAL_MS,
+      );
       await db
         .update(dialogues)
         .set({
