@@ -7,6 +7,7 @@ import type {
   VideoGenerateResult,
 } from "../types";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { id as genId } from "@/lib/id";
 import {
@@ -339,6 +340,74 @@ function pruneUnresolvedNodes(graph: Record<string, unknown>): void {
   }
 }
 
+/**
+ * Reference images are consumed by the VISION encoder, not by the sampler.
+ * A 2560x1440 prop sheet costs several times what a 640x640 sheet costs,
+ * and on a 10GB card the extra VRAM pressure makes the whole render crawl
+ * (measured: 7-8 minutes per image with full-size references).
+ *
+ * Downscale every reference to at most REF_MAX_EDGE pixels before it is
+ * uploaded. The identity/location information survives; the render time
+ * does not.
+ */
+const REF_MAX_EDGE = Number(process.env.COMFYUI_REF_MAX_EDGE ?? 640);
+
+async function downscaleReference(filePath: string): Promise<string> {
+  try {
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const run = promisify(execFile);
+
+    const probe = await run("ffprobe", [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=width,height",
+      "-of",
+      "csv=p=0",
+      filePath,
+    ]);
+    const [w, h] = probe.stdout
+      .trim()
+      .split(",")
+      .map((v) => Number(v.trim()));
+    if (!w || !h) return filePath;
+    const longest = Math.max(w, h);
+    if (longest <= REF_MAX_EDGE) return filePath;
+
+    const scale = REF_MAX_EDGE / longest;
+    const outDir = path.resolve(
+      process.env.UPLOAD_DIR || "./uploads",
+      "tmp",
+      "ref-scaled",
+    );
+    fs.mkdirSync(outDir, { recursive: true });
+    const key = crypto
+      .createHash("md5")
+      .update(`${filePath}:${REF_MAX_EDGE}`)
+      .digest("hex")
+      .slice(0, 12);
+    const out = path.join(outDir, `${key}.png`);
+    if (fs.existsSync(out)) return out;
+
+    await run("ffmpeg", [
+      "-v",
+      "error",
+      "-y",
+      "-i",
+      filePath,
+      "-vf",
+      `scale=${Math.round(w * scale)}:${Math.round(h * scale)}`,
+      out,
+    ]);
+    return fs.existsSync(out) ? out : filePath;
+  } catch {
+    return filePath;
+  }
+}
+
 export class ComfyUIProvider implements AIProvider, VideoProvider {
   private apiKey: string;
   private baseUrl: string;
@@ -665,7 +734,7 @@ export class ComfyUIProvider implements AIProvider, VideoProvider {
       if (!fs.existsSync(filePath)) {
         throw new Error(`ComfyUI: reference image not found: ${filePath}`);
       }
-      const buffer = fs.readFileSync(filePath);
+      const buffer = fs.readFileSync(await downscaleReference(filePath));
       const form = new FormData();
       form.append(
         "image",
