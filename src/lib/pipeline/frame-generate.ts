@@ -285,16 +285,25 @@ export async function handleFrameGenerate(task: Task) {
   const namedInFrame = (text: string) =>
     charsWithRefs.filter((c) => text.includes(c.name));
 
+  // The frame's own description decides who is on screen. The stored
+  // script text also mentions characters that are NOT in this frame (the
+  // scene description lists the whole cast), and painting them is how a
+  // two-person shot turned into a six-person lineup.
+  const frameNamedChars = [
+    ...new Map(
+      [...namedInFrame(startFrameDescText), ...namedInFrame(endFrameDescText)].map(
+        (c) => [c.id, c],
+      ),
+    ).values(),
+  ];
+
   const relevantChars = noPeopleInFrame
     ? []
-    : storedCharNames.length > 0
-      ? charsWithRefs.filter((c) => storedCharNames.includes(c.name))
-      : [
-          ...new Map(
-            [...namedInFrame(startFrameDescText), ...namedInFrame(endFrameDescText)]
-              .map((c) => [c.id, c]),
-          ).values(),
-        ];
+    : frameNamedChars.length > 0
+      ? frameNamedChars
+      : storedCharNames.length > 0
+        ? charsWithRefs.filter((c) => storedCharNames.includes(c.name))
+        : [];
 
   // Build character descriptions, applying costume overrides when present.
   //
