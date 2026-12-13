@@ -159,27 +159,6 @@ export async function handleFrameGenerate(task: Task) {
     ? JSON.parse(rawCostumeOverrides)
     : {};
 
-  // Build character descriptions, applying costume overrides when present
-  const characterDescParts: string[] = [];
-  for (const c of projectCharacters) {
-    let description = c.description;
-    const costumeId = costumeOverrides[c.id];
-    if (costumeId) {
-      const [costume] = await db
-        .select()
-        .from(characterCostumes)
-        .where(eq(characterCostumes.id, costumeId));
-      if (costume?.description) {
-        description = `${c.description}. Current outfit: ${costume.description}`;
-      }
-    }
-    let desc = `${c.name}: ${description}`;
-    if (c.performanceStyle) {
-      desc += ` [Performance: ${c.performanceStyle}]`;
-    }
-    characterDescParts.push(desc);
-  }
-  const characterDescriptions = characterDescParts.join("\n");
 
   const [previousShot] = await db
     .select()
@@ -317,6 +296,39 @@ export async function handleFrameGenerate(task: Task) {
           ).values(),
         ];
 
+  // Build character descriptions, applying costume overrides when present.
+  //
+  // Only the characters that are IN this frame. Describing a character that
+  // the frame does not contain makes the model paint them anyway — that is
+  // how empty shots ended up full of people.
+  const characterDescParts: string[] = [];
+  const charactersForFrame = relevantChars.length > 0 ? relevantChars : [];
+  for (const c of charactersForFrame) {
+    let description = c.description;
+    const costumeId = costumeOverrides[c.id];
+    if (costumeId) {
+      const [costume] = await db
+        .select()
+        .from(characterCostumes)
+        .where(eq(characterCostumes.id, costumeId));
+      if (costume?.description) {
+        description = `${c.description}. Current outfit: ${costume.description}`;
+      }
+    }
+    let desc = `${c.name}: ${description}`;
+    if (c.performanceStyle) {
+      desc += ` [Performance: ${c.performanceStyle}]`;
+    }
+    characterDescParts.push(desc);
+  }
+  const characterDescriptions = characterDescParts.join("\n");
+  const frameCastLine =
+    charactersForFrame.length > 0
+      ? `\n\n=== 本镜头人物（严格）===\n本镜头只有 ${charactersForFrame.length} 个人：${charactersForFrame
+          .map((c) => c.name)
+          .join("、")}。\n每人只出现一次。禁止把同一个人重复画成多个，禁止并排复制，禁止角色设定表式的排列。\n`
+      : "";
+
   // Cap the number of visual anchors per render.
   //
   // Measured on the local ComfyUI box: renders with 4-5 reference images take
@@ -453,6 +465,7 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
+  firstFramePrompt += frameCastLine;
   // A shot without people must not borrow faces from the generic character
   // instructions in the template.
   if (noPeopleInFrame) {
@@ -499,6 +512,7 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
+  lastFramePrompt += frameCastLine;
   if (noPeopleInFrame) {
     lastFramePrompt +=
       "\n\n=== 本镜头没有人物 ===\n" +
