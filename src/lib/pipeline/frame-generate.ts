@@ -33,6 +33,7 @@ import { resolveSlotContents } from "@/lib/ai/prompts/resolver";
 import { eq, and, lt, desc } from "drizzle-orm";
 import { props as propTable, shotProps, scenes as sceneTable } from "@/lib/db/schema";
 import { buildSceneEffectivePrompt } from "@/lib/scene-reference";
+import { preparePropReference } from "@/lib/prop-reference";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset-utils";
 
@@ -49,9 +50,13 @@ function buildReferenceMap(
 ): string {
   const lines = chars.map((c, i) => `<image${i + 1}> = 角色 ${c.name}`);
   const propLines = props.map(
-    (p, i) => `<image${chars.length + i + 1}> = 道具 ${p.name}（同一件物品的正/侧/背三视图）`,
+    (p, i) =>
+      `<image${chars.length + i + 1}> = 道具 ${p.name}（参考图是这件物品的单视角照片，只用来锁定造型、材质与磨损）`,
   );
   const out = ["", "=== 参考图对应关系 ===", ...lines, ...propLines];
+  if (chars.length || props.length) {
+    out.push("（只输出一张画面，不要画成多格设定表，不要并排画多个视角或多个物体）");
+  }
   if (chars.length) {
     out.push(
       `（画面中出现的${chars.map((c) => c.name).join("、")}必须与对应参考图保持同一张脸、同一身衣服、同一发型）`,
@@ -83,6 +88,14 @@ function buildSceneAnchor(scene: {
   effectivePrompt: string;
 }): string {
   if (!scene) return "";
+  // The scene description carries a "禁止元素" list written for the MASTER
+  // PLATE (the empty location). Injecting it into a shot prompt made the
+  // model ban the very props the shot needs — the scene said "禁止：碗、
+  // 铜钱" while the shot said "粗瓷碗必须在画面里".
+  const description = scene.effectivePrompt
+    .split("\n")
+    .filter((line) => !/^禁止元素[:：]/.test(line.trim()))
+    .join("\n");
   return [
     "",
     "=== 场景（SCENE ANCHORS）===",
@@ -91,7 +104,7 @@ function buildSceneAnchor(scene: {
     "- 场景参考图只用来匹配建筑、材质、固定陈设与主要道具；它**不**决定时段光照、阴影方向、色调分级、天气与氛围——那些以本镜头的场景描述为准",
     "- 场景参考图**不**覆盖本镜头的取景、镜头距离、走位、机位高度、透视与人物位置；不要把场景图当底图，不要复制它的构图",
     "- 场景参考图锁定的是「同一个地点」，不是「同一个镜头」：同一场景的所有镜头必须是同一套建筑与陈设，只允许人物姿态/表情与机位变化",
-    "- 场景描述: " + scene.effectivePrompt,
+    "- 场景描述: " + description,
   ].join("\n");
 }
 
@@ -403,10 +416,18 @@ export async function handleFrameGenerate(task: Task) {
     usedRefs.map((c) => prepareCharacterReference(c.referenceImage as string)),
   );
   const charRefImages = preparedRefs;
-  const propRefImages = usedProps.map((p) => {
-    const row = propRows.find((r) => r.id === p.id);
-    return row?.referenceImage as string;
-  });
+  const propRefImages = (
+    await Promise.all(
+      usedProps.map(async (p) => {
+        const row = propRows.find((r) => r.id === p.id);
+        if (!row?.referenceImage) return "";
+        // The prop sheet is a THREE-VIEW sheet. Handed over as is, the model
+        // copies its layout and draws a three-panel picture instead of one
+        // frame. Crop the front view, exactly like the character sheet.
+        return preparePropReference(row.referenceImage as string);
+      }),
+    )
+  ).filter(Boolean);
 
   // Deterministic seed per shot + reference set: a re-run of the same shot
   // reproduces the same frame instead of resampling.
@@ -432,6 +453,14 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
+  // A shot without people must not borrow faces from the generic character
+  // instructions in the template.
+  if (noPeopleInFrame) {
+    firstFramePrompt +=
+      "\n\n=== 本镜头没有人物 ===\n" +
+      "这一镜画面里没有任何人物：不要出现人脸、人物剪影、人体或人形的任何暗示。\n" +
+      "画面主体是物件与环境。参考图里如果出现人物，那是参考图的排版，**不要**照抄。";
+  }
   if (usedScene) {
     firstFramePrompt += buildSceneAnchor({
       title: usedScene.title,
@@ -470,6 +499,11 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
+  if (noPeopleInFrame) {
+    lastFramePrompt +=
+      "\n\n=== 本镜头没有人物 ===\n" +
+      "这一镜画面里没有任何人物：不要出现人脸、人物剪影、人体或人形的任何暗示。";
+  }
   if (usedScene) {
     lastFramePrompt += buildSceneAnchor({
       title: usedScene.title,

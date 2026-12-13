@@ -10,6 +10,99 @@ import { createHash } from "node:crypto";
  */
 
 /** Marker palette for the sketch stage — identification colour only. */
+/**
+ * Crop the FRONT view out of a three-view prop sheet.
+ *
+ * A three-view sheet is a layout, not a picture. Handed to the image model
+ * as a reference, it copies the layout and renders a three-panel image
+ * instead of the shot. The character sheet has the same problem and is
+ * cropped the same way (see character-reference.ts).
+ *
+ * Falls back to the original file when anything goes wrong.
+ */
+export async function preparePropReference(refPath: string): Promise<string> {
+  try {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const crypto = await import("node:crypto");
+    const { execFile } = await import("node:child_process");
+    if (!fs.existsSync(refPath)) return refPath;
+
+    const { width, height } = await probeImageSize(refPath);
+    if (!width || !height) return refPath;
+    // Only a wide sheet needs cropping; a square photo is already one view.
+    if (width / height < 1.4) return refPath;
+
+    const panelW = Math.floor(width / 3);
+    const cropW = Math.floor(panelW * 0.94);
+    const cropH = Math.floor(height * 0.94);
+    const cropX = Math.floor((panelW - cropW) / 2);
+    const cropY = Math.floor(height * 0.03);
+
+    const uploadDir = process.env.UPLOAD_DIR || "./uploads";
+    const cacheDir = path.resolve(uploadDir, "tmp", "prop-refs");
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const hash = crypto
+      .createHash("md5")
+      .update(refPath)
+      .digest("hex")
+      .slice(0, 12);
+    const out = path.join(cacheDir, `${hash}.png`);
+    if (fs.existsSync(out)) return out;
+
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-y",
+          "-i",
+          refPath,
+          "-vf",
+          `crop=${cropW}:${cropH}:${cropX}:${cropY}`,
+          out,
+        ],
+        (err) => (err ? reject(err) : resolve()),
+      );
+    });
+
+    return fs.existsSync(out) ? out : refPath;
+  } catch {
+    return refPath;
+  }
+}
+
+async function probeImageSize(
+  file: string,
+): Promise<{ width: number; height: number }> {
+  const { execFile } = await import("node:child_process");
+  return new Promise((resolve) => {
+    execFile(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0",
+        file,
+      ],
+      (err, stdout) => {
+        if (err) return resolve({ width: 0, height: 0 });
+        const [w, h] = stdout
+          .trim()
+          .split(",")
+          .map((v) => Number(v.trim()));
+        resolve({ width: w || 0, height: h || 0 });
+      },
+    );
+  });
+}
+
 export const PROP_MARKER_COLORS = [
   "#B71C1C DEEP CRIMSON",
   "#0D47A1 DEEP BLUE",
