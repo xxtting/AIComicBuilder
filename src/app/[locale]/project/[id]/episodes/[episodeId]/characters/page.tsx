@@ -185,6 +185,9 @@ export default function EpisodeCharactersPage() {
               onUpdate={() => fetchProject(project.id, activeEpisodeId!)}
               batchGenerating={generatingImages}
               scope={char.scope}
+              voiceId={char.voiceId}
+              voiceStyle={char.voiceStyle}
+              voiceProvenance={char.voiceProvenance}
               onPromote={
                 char.scope === "guest"
                   ? async () => {

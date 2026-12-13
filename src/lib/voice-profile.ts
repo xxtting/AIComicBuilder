@@ -67,3 +67,27 @@ export function extractVoiceSummary(
   return performanceStyle.slice(idx + VOICE_MARKER.length).trim();
 }
 
+
+/**
+ * Parse the human-readable voice summary back into the fields the voice
+ * picker needs. Used by the batch assignment endpoint.
+ */
+export function parseVoiceSummary(summary: string): {
+  gender?: string;
+  ageRange?: string;
+  timbre?: string;
+} | null {
+  if (!summary) return null;
+  const gender = /男/.test(summary) ? "男" : /女/.test(summary) ? "女" : undefined;
+  const ageMatch = summary.match(/(\d{1,3})\s*岁/);
+  const ageRange = ageMatch
+    ? `${ageMatch[1]}岁`
+    : /少年|少女|儿童|青年/.test(summary)
+      ? "青年"
+      : undefined;
+  const timbre = summary
+    .split(/[，,]/u)
+    .map((p) => p.trim())
+    .find((p) => p && !/岁/.test(p) && !/^(男|女)$/u.test(p));
+  return { gender, ageRange, timbre };
+}

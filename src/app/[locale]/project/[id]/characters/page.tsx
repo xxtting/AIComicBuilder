@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useMemo, useCallback, use } from "react";
 import { useTranslations, useLocale } from "next-intl";
-import { Users, ArrowLeft, Loader2, Trash2 } from "lucide-react";
+import { Users, ArrowLeft, Loader2, Trash2, Wand2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-fetch";
 import { CharacterCard } from "@/components/editor/character-card";
 import { CharacterRelations } from "@/components/editor/character-relations";
@@ -19,6 +20,9 @@ interface Character {
   referenceImageHistory: string | null;
   scope: string;
   episodeId: string | null;
+  voiceId: string | null;
+  voiceStyle: string | null;
+  voiceProvenance: string | null;
 }
 
 interface Episode {
@@ -41,6 +45,7 @@ export default function CharactersPage({
   const [characters, setCharacters] = useState<Character[]>([]);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
+  const [assigningVoices, setAssigningVoices] = useState(false);
 
   const fetchData = useCallback(async () => {
     const [chars, eps] = await Promise.all([
@@ -104,6 +109,28 @@ export default function CharactersPage({
     fetchData();
   }
 
+  async function handleAssignVoices() {
+    setAssigningVoices(true);
+    try {
+      const res = await apiFetch(
+        `/api/projects/${projectId}/characters/voice-assign`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      if (!res.ok) throw new Error("assign failed");
+      const data = (await res.json()) as { assigned?: Array<{ name: string }> };
+      toast.success(`已分配 ${data.assigned?.length ?? 0} 个角色声线`);
+      fetchData();
+    } catch {
+      toast.error("声线分配失败");
+    } finally {
+      setAssigningVoices(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -135,6 +162,20 @@ export default function CharactersPage({
             </p>
           </div>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={assigningVoices}
+          onClick={handleAssignVoices}
+          title="按每个角色的性别 / 年龄 / 音色重新分配声线"
+        >
+          {assigningVoices ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Wand2 className="h-3.5 w-3.5" />
+          )}
+          自动分配声线
+        </Button>
       </div>
 
       {/* Main Characters Section */}
@@ -164,6 +205,9 @@ export default function CharactersPage({
                 referenceImage={char.referenceImage}
                 referenceImageHistory={char.referenceImageHistory}
                 scope={char.scope}
+                voiceId={char.voiceId}
+                voiceStyle={char.voiceStyle}
+                voiceProvenance={char.voiceProvenance}
                 onUpdate={fetchData}
                 onDelete={() => handleDelete(char.id, char.name)}
               />
@@ -218,6 +262,9 @@ export default function CharactersPage({
                         referenceImage={char.referenceImage}
                         referenceImageHistory={char.referenceImageHistory}
                         scope={char.scope}
+                      voiceId={char.voiceId}
+                      voiceStyle={char.voiceStyle}
+                      voiceProvenance={char.voiceProvenance}
                         episodeName={`EP.${String(ep.sequence).padStart(2, "0")} ${ep.title}`}
                         onUpdate={fetchData}
                         onPromote={() => handlePromote(char.id)}

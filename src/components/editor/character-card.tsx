@@ -15,6 +15,8 @@ import { waitForTasks } from "@/lib/client/wait-for-tasks";
 import { useModelGuard } from "@/hooks/use-model-guard";
 import { toast } from "sonner";
 import { buildCharacterTurnaroundPrompt } from "@/lib/ai/prompts/character-image";
+import { VOICE_CATALOG, VOICE_BY_ID } from "@/lib/voice-catalog";
+import { Volume2, Wand2 } from "lucide-react";
 
 interface CharacterCardProps {
   id: string;
@@ -30,6 +32,10 @@ interface CharacterCardProps {
   onPromote?: () => void;
   onDelete?: () => void;
   episodeName?: string;
+  /** The voice the TTS worker will use for this character. */
+  voiceId?: string | null;
+  voiceStyle?: string | null;
+  voiceProvenance?: string | null;
 }
 
 export function CharacterCard({
@@ -46,6 +52,9 @@ export function CharacterCard({
   onPromote,
   onDelete,
   episodeName,
+  voiceId,
+  voiceStyle,
+  voiceProvenance,
 }: CharacterCardProps) {
   const t = useTranslations();
   const getModelConfig = useModelStore((s) => s.getModelConfig);
@@ -64,6 +73,10 @@ export function CharacterCard({
   const [lightbox, setLightbox] = useState(false);
   const [copied, setCopied] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [voiceChoice, setVoiceChoice] = useState(voiceId ?? "");
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => setVoiceChoice(voiceId ?? ""), [voiceId]);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const imageGuard = useModelGuard("image");
   const isGenerating = generating || (!!batchGenerating && !referenceImage);
@@ -92,6 +105,73 @@ export function CharacterCard({
       body: JSON.stringify({ name: editName, description: editDesc, visualHint: editVisualHint }),
     });
     onUpdate();
+  }
+
+  async function handleVoiceSave(nextVoiceId: string) {
+    setVoiceChoice(nextVoiceId);
+    setVoiceBusy(true);
+    try {
+      const option = VOICE_BY_ID.get(nextVoiceId);
+      await apiFetch(`/api/projects/${projectId}/characters/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          voiceId: nextVoiceId,
+          voiceStyle: option?.label ?? null,
+          voiceProvenance: "manual",
+        }),
+      });
+      onUpdate();
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
+
+  /** Let the platform pick the voice from the character's own profile. */
+  async function handleVoiceAuto() {
+    setVoiceBusy(true);
+    try {
+      const res = await apiFetch(`/api/projects/${projectId}/characters/voice-assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ characterIds: [id] }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          assigned?: Array<{ id: string; voiceId: string }>;
+        };
+        const mine = data.assigned?.find((a) => a.id === id);
+        if (mine) setVoiceChoice(mine.voiceId);
+        onUpdate();
+      }
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
+
+  /** Render one line with the chosen voice so the user can hear it. */
+  async function handleVoicePreview() {
+    const target = voiceChoice || voiceId;
+    if (!target) return;
+    setPreviewing(true);
+    try {
+      const res = await apiFetch("/api/voice/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voiceId: target }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "preview failed");
+      }
+      const data = (await res.json()) as { url: string };
+      const audio = new Audio(data.url);
+      await audio.play();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "试听失败");
+    } finally {
+      setPreviewing(false);
+    }
   }
 
   async function handleGenerateImage() {
@@ -267,6 +347,69 @@ export function CharacterCard({
           placeholder={t("character.visualHint")}
           className="h-8 text-xs text-muted-foreground"
         />
+        {/* Voice */}
+        <div className="rounded-lg border border-[--border-subtle] bg-[--surface] p-2.5">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              声线
+              {voiceProvenance?.startsWith("auto")
+                ? "（自动分配）"
+                : voiceProvenance === "manual"
+                  ? "（手动指定）"
+                  : ""}
+            </span>
+            <div className="flex gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                disabled={voiceBusy}
+                onClick={handleVoiceAuto}
+                title="按角色的性别/年龄/音色自动分配"
+              >
+                {voiceBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3 w-3" />
+                )}
+                自动
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                disabled={previewing || !voiceChoice}
+                onClick={handleVoicePreview}
+                title="试听一句"
+              >
+                {previewing ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Volume2 className="h-3 w-3" />
+                )}
+                试听
+              </Button>
+            </div>
+          </div>
+          <select
+            value={voiceChoice}
+            onChange={(e) => void handleVoiceSave(e.target.value)}
+            className="h-8 w-full rounded-md border border-[--border-subtle] bg-background px-2 text-xs"
+          >
+            <option value="">未指定（生成时自动分配）</option>
+            {VOICE_CATALOG.filter((v) => v.bucket !== "narrator").map((v) => (
+              <option key={v.key} value={v.voiceId}>
+                {v.label}
+                {voiceStyle === v.label ? "（当前）" : ""}
+              </option>
+            ))}
+          </select>
+          {voiceChoice && VOICE_BY_ID.get(voiceChoice) ? (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {VOICE_BY_ID.get(voiceChoice)!.hint}
+            </p>
+          ) : null}
+        </div>
         <div className="space-y-2">
             <InlineModelPicker capability="image" value={imageModelRef} onChange={setImageModelRef} />
             <div className="flex gap-2">

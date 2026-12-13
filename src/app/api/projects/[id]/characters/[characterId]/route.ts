@@ -29,6 +29,11 @@ export async function PATCH(
     scope: string;
     episodeId: string | null;
     referenceImage: string;
+    // The voice of the character. voiceId = null hands the assignment back
+    // to the automatic bucket rule.
+    voiceId: string | null;
+    voiceStyle: string | null;
+    voiceProvenance: string | null;
   }>;
 
   // When promoting to main, auto-clear episodeId
@@ -37,6 +42,9 @@ export async function PATCH(
   if (body.description !== undefined) updateData.description = body.description;
   if (body.visualHint !== undefined) updateData.visualHint = body.visualHint;
   if (body.referenceImage !== undefined) updateData.referenceImage = body.referenceImage;
+  if (body.voiceId !== undefined) updateData.voiceId = body.voiceId;
+  if (body.voiceStyle !== undefined) updateData.voiceStyle = body.voiceStyle;
+  if (body.voiceProvenance !== undefined) updateData.voiceProvenance = body.voiceProvenance;
   if (body.scope !== undefined) {
     updateData.scope = body.scope;
     if (body.scope === "main") {

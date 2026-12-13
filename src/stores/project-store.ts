@@ -10,6 +10,9 @@ interface Character {
   visualHint?: string | null;
   scope?: string;
   episodeId?: string | null;
+  voiceId?: string | null;
+  voiceStyle?: string | null;
+  voiceProvenance?: string | null;
 }
 
 interface Dialogue {
