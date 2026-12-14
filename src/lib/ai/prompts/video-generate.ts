@@ -314,6 +314,23 @@ export function extractMotionBeats(motionScript: string): {
   return { start: beats[0], end: beats[beats.length - 1] };
 }
 
+/**
+ * The same character named in the first-frame anchor, the last-frame anchor
+ * and the motion script reads as three different people to the video model —
+ * and it duly paints him three times. The anchors use the generic
+ * designation instead, exactly like the motion rules ask for.
+ */
+function toGenericRole(text: string, characters: CharacterRef[]): string {
+  let out = text || "";
+  for (const c of characters) {
+    const name = (c.name || "").trim();
+    if (!name) continue;
+    out = out.split(name).join("该角色");
+  }
+  // "该角色（黑表烫疤）" → "该角色"
+  return out.replace(/该角色[（(][^）)]*[）)]/g, "该角色");
+}
+
 export function buildVideoPrompt(params: {
   videoScript: string;
   cameraDirection: string;
@@ -396,6 +413,19 @@ export function buildVideoPrompt(params: {
   lines.push(``);
   lines.push(`${L.camera}${L.colon}${params.cameraDirection}${L.period}`);
 
+  // How many people are in this shot. The image prompt has this rule and
+  // the video prompt did not — which is how one character turned into two
+  // in the middle of a clip.
+  if (params.characters?.length) {
+    lines.push(
+      `\n\n=== 本镜头人物（严格）===\n` +
+        `本镜头只有 ${params.characters.length} 个人在场。画面里只能有这 ${params.characters.length} 个人，每人只出现一次：` +
+        `禁止把同一个人画成两份/分身/前后两个，禁止并排复制，禁止凭空多出一个人。` +
+        `这个房间只住着主角一个人，出现第二个人就是错的。`,
+    );
+    lines.push(``);
+  }
+
   const hasStart = !!params.startFrameDesc;
   const hasEnd = !!params.endFrameDesc;
   if (hasStart || hasEnd) {
@@ -417,8 +447,14 @@ export function buildVideoPrompt(params: {
 
     lines.push(``);
     lines.push(anchorHeader);
-    if (hasStart) lines.push(`${openingLabel} ${params.startFrameDesc}`);
-    if (hasEnd) lines.push(`${closingLabel} ${params.endFrameDesc}`);
+    if (hasStart)
+      lines.push(
+        `${openingLabel} ${toGenericRole(params.startFrameDesc ?? "", params.characters ?? [])}`,
+      );
+    if (hasEnd)
+      lines.push(
+        `${closingLabel} ${toGenericRole(params.endFrameDesc ?? "", params.characters ?? [])}`,
+      );
   }
 
   const dialect = resolveDialect(params.slotContents, "video_generate");
