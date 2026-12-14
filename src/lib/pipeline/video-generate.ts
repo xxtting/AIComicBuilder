@@ -111,7 +111,11 @@ export async function handleVideoGenerate(task: Task) {
         }
       : null,
     duration: effectiveDuration,
-    characters: projectCharacters,
+    // Only the characters in this shot: the whole cast with reference
+    // sheets would make the prompt say "3 people" for a one-person shot.
+    characters: projectCharacters.filter((c) =>
+      (shot.motionScript || "").includes(c.name),
+    ),
     slotContents: videoSlots,
     dialogues: shotDialogues.map((d) => ({
       characterName: d.characterName,

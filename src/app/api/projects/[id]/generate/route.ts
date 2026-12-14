@@ -2385,7 +2385,9 @@ async function handleSingleVideoGenerate(
       startFrameDesc: singleBeats.start ?? shotView.startFrameDesc ?? undefined,
       endFrameDesc: singleBeats.end ?? shotView.endFrameDesc ?? undefined,
       duration: effectiveDuration,
-      characters: shotCharacters,
+      characters: shotCharacters.filter((c) =>
+        (shot.motionScript || "").includes(c.name),
+      ),
       dialogues: dialogueList.length > 0 ? dialogueList : undefined,
       soundDesign: shot.soundDesign,
       slotContents: videoSlots,
@@ -3745,10 +3747,15 @@ async function handleBatchVideoPrompt(
             startFrameDesc: keyframeBeats.start ?? shotLegacy?.startFrameDesc ?? undefined,
             endFrameDesc: keyframeBeats.end ?? shotLegacy?.endFrameDesc ?? undefined,
             duration: effectiveDuration,
-            characters: batchCharsWithRefs.map((c) => ({
-              name: c.name,
-              visualHint: c.visualHint,
-            })),
+            // Only the characters that are actually in THIS shot. Passing
+            // every character with a reference sheet made the prompt claim
+            // "3 people in the frame" for a shot with one.
+            characters: batchCharsWithRefs
+              .filter((c) => motionContext.includes(c.name))
+              .map((c) => ({
+                name: c.name,
+                visualHint: c.visualHint,
+              })),
             dialogues: dialogueList.length > 0 ? dialogueList : undefined,
             soundDesign: shot.soundDesign,
             scene: sceneContract.scene
