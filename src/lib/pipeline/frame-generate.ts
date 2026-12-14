@@ -37,6 +37,9 @@ import { buildSceneEffectivePrompt } from "@/lib/scene-reference";
 import { preparePropReference } from "@/lib/prop-reference";
 import type { Task } from "@/lib/task-queue";
 import { getActiveAsset, insertAssetVersion, patchAsset } from "@/lib/shot-asset-utils";
+import { extractMotionBeats } from "@/lib/ai/prompts/video-generate";
+import { loadSceneCanonicalClock } from "@/lib/scene-contract-data";
+import { normalizeSceneClock } from "@/lib/ai/prompts/scene-contract";
 
 /**
  * Reference image index map.
@@ -301,8 +304,20 @@ export async function handleFrameGenerate(task: Task) {
   const firstFrameAsset = await getActiveAsset(payload.shotId, "first_frame", 0);
   const lastFrameAsset = await getActiveAsset(payload.shotId, "last_frame", 0);
 
-  const startFrameDescText = firstFrameAsset?.prompt || shot.prompt || "";
-  const endFrameDescText = lastFrameAsset?.prompt || shot.prompt || "";
+  // The frame descriptions must be the two STATES of the shot, not the
+  // whole scene description. Both asset prompts usually carry the same
+  // scene text, so the first and the last frame came out nearly identical —
+  // there was nothing for the video model to animate, and the character
+  // (whose name was missing from that text) simply vanished from the last
+  // frame.
+  //
+  // The motion script is written as "0-2秒：… 6-8秒：…": the first and the
+  // last beat ARE the two states.
+  const motionBeats = extractMotionBeats(shot.motionScript || "");
+  const startFrameDescText =
+    motionBeats.start ?? firstFrameAsset?.prompt ?? shot.prompt ?? "";
+  const endFrameDescText =
+    motionBeats.end ?? lastFrameAsset?.prompt ?? shot.prompt ?? "";
 
   // Pick character refs to attach as visual anchors. Prefer characters listed
   // on the asset row; fall back to first 3 chars with reference images.
@@ -517,8 +532,20 @@ export async function handleFrameGenerate(task: Task) {
     : undefined;
 
   // Generate first frame
+  // Every shot of one scene must show the same clock, otherwise the light
+  // shifts between shots and the location looks like it wobbles.
+  const canonicalClock = await loadSceneCanonicalClock({
+    projectId: payload.projectId,
+    episodeId: shot.episodeId,
+    sceneId: shot.sceneId,
+  });
+  const sceneDescriptionText = normalizeSceneClock(
+    shot.prompt || "",
+    canonicalClock,
+  );
+
   let firstFramePrompt = buildFirstFramePrompt({
-    sceneDescription: shot.prompt || "",
+    sceneDescription: sceneDescriptionText,
     startFrameDesc: startFrameDescText,
     characterDescriptions,
     previousLastFrame: prevLastFrameUrl ?? undefined,
@@ -540,6 +567,12 @@ export async function handleFrameGenerate(task: Task) {
       effectivePrompt: sceneEffective,
     });
   }
+  // Exposure floor: these locations are night-time by design, but the render
+  // has to stay readable.
+  firstFramePrompt +=
+    "\n\n=== 曝光与可读性 ===\n" +
+    "主体（人物面部与手部动作）必须清晰可辨；暗部要保留材质纹理与轮廓层次，" +
+    "不要把画面压成一片死黑，也不要用过曝或高光溢出掩盖细节。";
   firstFramePrompt += buildPropIdentityLock(shotPropList);
   const firstFrameRefEntries: Array<{ kind: RefKind; label: string; image: string }> = [
     ...usedRefs.map((c, i) => ({
@@ -575,7 +608,7 @@ export async function handleFrameGenerate(task: Task) {
 
   // Generate last frame
   let lastFramePrompt = buildLastFramePrompt({
-    sceneDescription: shot.prompt || "",
+    sceneDescription: sceneDescriptionText,
     endFrameDesc: endFrameDescText,
     characterDescriptions,
     firstFramePath,
@@ -594,6 +627,22 @@ export async function handleFrameGenerate(task: Task) {
       effectivePrompt: sceneEffective,
     });
   }
+  // The subject must survive from the first frame to the last one. The last
+  // frame used to describe only the lamp and the notice, so the model painted
+  // an empty stairwell and the video model had to dissolve the character.
+  if (!noPeopleInFrame && relevantChars.length > 0) {
+    lastFramePrompt +=
+      "\n\n=== 主体必须留在画面里 ===\n" +
+      "首帧里的主体人物必须出现在这张尾帧中（除非尾帧描述明确写他已离开画面）：\n" +
+      "变化的是姿态、视线、手部位置、位移和景别，不是人物的存在本身。\n" +
+      "禁止把人物替换成空景、剪影或背影，禁止让人物凭空消失。";
+  }
+  // Exposure floor: these locations are night-time by design, but the render
+  // has to stay readable.
+  lastFramePrompt +=
+    "\n\n=== 曝光与可读性 ===\n" +
+    "主体（人物面部与手部动作）必须清晰可辨；暗部要保留材质纹理与轮廓层次，" +
+    "不要把画面压成一片死黑，也不要用过曝或高光溢出掩盖细节。";
   lastFramePrompt += buildPropIdentityLock(shotPropList);
   // (the map is appended after the reference list is known — see below)
   // The last frame is anchored on the FIRST FRAME image, so it spends its

@@ -74,6 +74,13 @@ export async function handleVideoAssemble(task: Task) {
     }
   }
 
+  // The shot split repeats a narration line across consecutive shots (the
+  // same "神经连接中。" in three shots in a row). Played out, the viewer
+  // hears the narrator say the same sentence over and over and sees the
+  // same subtitle three times. One occurrence is enough.
+  const spokenAlready = new Set<string>();
+  let previousLineKey: string | null = null;
+
   for (const shot of completedShots) {
     const shotDialogues = await db
       .select({
@@ -96,6 +103,13 @@ export async function handleVideoAssemble(task: Task) {
     shotDialogues.forEach((d, idx) => {
       const sr = d.startRatio ? parseFloat(String(d.startRatio)) : undefined;
       const er = d.endRatio ? parseFloat(String(d.endRatio)) : undefined;
+      const lineKey = `${d.characterName}|${(d.text || "").trim()}`;
+      if (lineKey === previousLineKey) {
+        // Same speaker, same sentence as the line just before it.
+        return;
+      }
+      previousLineKey = lineKey;
+      spokenAlready.add(lineKey);
       // The subtitle shows only the spoken line. Performance directions
       // ("（低声）", "（握紧铜钱）") stay in the video prompt, where they are
       // acted out, and must not be read by the viewer.

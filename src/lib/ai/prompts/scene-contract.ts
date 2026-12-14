@@ -10,6 +10,19 @@
  * the master plate was built from) and pins it for the whole clip.
  */
 
+/**
+ * Force every shot of a scene onto the same clock. The shot split writes the
+ * story time into each shot, so two shots in the same room could show
+ * different times — the light shifted and the scene looked like it wobbled.
+ */
+export function normalizeSceneClock(
+  text: string,
+  canonicalClock: string | null | undefined,
+): string {
+  if (!text || !canonicalClock) return text;
+  return text.replace(/\d{1,2}:\d{2}/g, canonicalClock);
+}
+
 export interface SceneContractInput {
   title?: string | null;
   /** The 360 spatial contract of the scene (environment prompt). */
@@ -20,6 +33,8 @@ export interface SceneContractInput {
   previousSceneTitle?: string | null;
   /** The shot-level scene description (what happens in this space). */
   shotSceneDescription?: string | null;
+  /** The clock every shot of this scene shows. */
+  canonicalClock?: string | null;
 }
 
 /**
@@ -51,7 +66,14 @@ export function buildSceneContract(input: SceneContractInput): string {
   }
   if (input.shotSceneDescription) {
     lines.push("");
-    lines.push(`本镜头场景描述：${input.shotSceneDescription}`);
+    lines.push(
+      `本镜头场景描述：${normalizeSceneClock(input.shotSceneDescription, input.canonicalClock)}`,
+    );
+  }
+  if (input.canonicalClock) {
+    lines.push(
+      `- 本场景所有镜头的时刻统一为 ${input.canonicalClock}，不要出现其他时间点`,
+    );
   }
   lines.push("");
   lines.push("- 这是同一个物理空间：布局、材质、固定陈设、门窗位置、色彩基调必须与上面完全一致，全程不得改变");

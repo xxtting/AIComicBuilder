@@ -1,21 +1,51 @@
 import { db } from "@/lib/db";
 import { scenes, shots } from "@/lib/db/schema";
-import { eq, lt, desc, and } from "drizzle-orm";
+import { eq, lt, desc, and, asc } from "drizzle-orm";
 import type { SceneContractInput } from "@/lib/ai/prompts/scene-contract";
 
 export interface SceneContractData {
   scene: SceneContractInput | null;
   previousSceneTitle: string | null;
   shotSceneDescription: string | null;
+  /** The clock every shot of this scene must show. */
+  canonicalClock: string | null;
+}
+
+/** The "00:19" style clock inside a shot text. */
+export function extractClock(text: string): string | null {
+  const m = text.match(/\d{1,2}:\d{2}/);
+  return m ? m[0] : null;
 }
 
 /**
- * Collect everything the video prompt needs to know about WHERE the shot
- * happens: the scene contract (the same 360 spatial description the master
- * plate was built from), the scene of the previous shot (same title = same
- * room, so the clip has to join onto it seamlessly) and the shot-level
- * scene description.
+ * One clock per scene.
+ *
+ * The shot split writes the story time into every shot ("2078年6月1日00:02",
+ * "01:07"), so two shots in the same room could show different times — the
+ * light and the mood shifted and the scene looked like it wobbled. The first
+ * shot of the scene decides the clock; every other shot in it uses the same
+ * one.
  */
+export async function loadSceneCanonicalClock(params: {
+  projectId: string;
+  episodeId?: string | null;
+  sceneId?: string | null;
+}): Promise<string | null> {
+  if (!params.sceneId) return null;
+  const conds = [
+    eq(shots.projectId, params.projectId),
+    eq(shots.sceneId, params.sceneId),
+  ];
+  if (params.episodeId) conds.push(eq(shots.episodeId, params.episodeId));
+  const rows = await db
+    .select({ prompt: shots.prompt })
+    .from(shots)
+    .where(and(...conds))
+    .orderBy(asc(shots.sequence))
+    .limit(1);
+  return extractClock(rows[0]?.prompt ?? "");
+}
+
 export async function loadSceneContractData(params: {
   projectId: string;
   episodeId?: string | null;
@@ -61,6 +91,8 @@ export async function loadSceneContractData(params: {
     }
   }
 
+  const canonicalClock = await loadSceneCanonicalClock(params);
+
   return {
     scene: sceneRow
       ? {
@@ -73,5 +105,6 @@ export async function loadSceneContractData(params: {
       : null,
     previousSceneTitle,
     shotSceneDescription: params.shotSceneDescription ?? null,
+    canonicalClock,
   };
 }

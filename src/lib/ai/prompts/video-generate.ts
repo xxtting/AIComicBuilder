@@ -273,9 +273,10 @@ export function buildReferenceVideoPrompt(params: {
     offScreenLabel: extractLabel(dialogueFormatText, "画外旁白", dialect.offScreenLabel),
   };
 
-  if (params.dialogues?.length) {
+  const onScreenLines = (params.dialogues ?? []).filter((d) => !d.offscreen);
+  if (onScreenLines.length) {
     lines.push(``);
-    for (const d of params.dialogues) {
+    for (const d of onScreenLines) {
       lines.push(formatDialogueLine(d, activeDialect, lang));
     }
   }
@@ -433,9 +434,14 @@ export function buildVideoPrompt(params: {
     offScreenLabel: extractLabel(dialogueFormatText, "画外旁白", dialect.offScreenLabel),
   };
 
-  if (params.dialogues?.length) {
+  // Only the lines that are SPOKEN ON SCREEN go into the video prompt.
+  // An off-screen line (the narrator) is not in the picture — when the model
+  // hears it in the prompt it renders a voice for it, and the dubbed
+  // narrator then says the same sentence on top of it.
+  const onScreenLines = (params.dialogues ?? []).filter((d) => !d.offscreen);
+  if (onScreenLines.length) {
     lines.push(``);
-    for (const d of params.dialogues) {
+    for (const d of onScreenLines) {
       lines.push(formatDialogueLine(d, activeDialect, lang));
     }
   }

@@ -530,7 +530,12 @@ export async function mixVoiceTracks(
   const filters: string[] = [];
   const labels: string[] = [];
   if (hasAudio) {
-    filters.push("[0:a]volume=0.65[base]");
+    // The video model renders its own voice for the dialogue lines, and the
+    // TTS renders the same lines again. Keeping the clip's audio at 65%
+    // meant the viewer heard every line twice (the narrator's line first,
+    // then the character saying it again). The clip's audio stays as the
+    // ambience bed, well under the dubbed voice.
+    filters.push("[0:a]volume=0.18[base]");
     labels.push("[base]");
   }
   usable.forEach((track, i) => {

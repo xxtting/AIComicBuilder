@@ -220,6 +220,12 @@ export const DEFAULT_NEGATIVE_PROMPT = [
   "分栏构图",
   "半透明残影",
   "双重曝光",
+  // The scenes are night-time by design, but the renders came back so dark
+  // that the subject was unreadable.
+  "过暗",
+  "死黑",
+  "看不清主体",
+  "完全漆黑无细节",
 ].join("，");
 
 /** Default target megapixels for templates that use a ResolutionSelector. */
