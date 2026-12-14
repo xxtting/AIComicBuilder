@@ -2388,6 +2388,7 @@ async function handleSingleVideoGenerate(
       characters: shotCharacters.filter((c) =>
         (shot.motionScript || "").includes(c.name),
       ),
+      compositionGuide: shot.compositionGuide,
       dialogues: dialogueList.length > 0 ? dialogueList : undefined,
       soundDesign: shot.soundDesign,
       slotContents: videoSlots,
@@ -3756,6 +3757,7 @@ async function handleBatchVideoPrompt(
                 name: c.name,
                 visualHint: c.visualHint,
               })),
+            compositionGuide: shot.compositionGuide,
             dialogues: dialogueList.length > 0 ? dialogueList : undefined,
             soundDesign: shot.soundDesign,
             scene: sceneContract.scene

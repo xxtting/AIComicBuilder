@@ -497,6 +497,27 @@ export async function handleFrameGenerate(task: Task) {
     characterDescParts.push(desc);
   }
   const characterDescriptions = characterDescParts.join("\n");
+  // The shot's framing (景别 / 角度). The two frames of one shot must
+  // share it: the first frame came back as a wide room shot while the last
+  // one was a close-up, and the video model could not interpolate that jump
+  // — it painted the character twice (once small on the bed, once big in
+  // the foreground).
+  const shotSize =
+    /景别[:：]\s*([^|｜\n]+)/.exec(shot.compositionGuide ?? "")?.[1]?.trim() ??
+    "";
+  const shotAngle =
+    /角度[:：]\s*([^|｜\n]+)/.exec(shot.compositionGuide ?? "")?.[1]?.trim() ??
+    "";
+  const framingContract = [
+    "",
+    "=== 本镜景别（首尾帧必须一致）===",
+    shotSize
+      ? `本镜全程使用【${shotSize}】景别${shotAngle ? `，角度：${shotAngle}` : ""}。`
+      : "本镜全程保持同一景别与机位关系。",
+    "首帧和尾帧必须是**同一个景别、同一机位关系、同一构图结构**：只允许主体的姿态、视线、手部位置、表情和画面内位置变化。",
+    "禁止首帧是特写而尾帧变全景（或反过来），禁止改变取景距离、角度和构图重心。",
+  ].join("\n");
+
   const frameCastLine =
     charactersForFrame.length > 0
       ? `\n\n=== 本镜头人物（严格）===\n本镜头只有 ${charactersForFrame.length} 个人：${charactersForFrame
@@ -552,6 +573,7 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameFirstSlots,
   });
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
+  firstFramePrompt += framingContract;
   firstFramePrompt += frameCastLine;
   // A shot without people must not borrow faces from the generic character
   // instructions in the template.
@@ -615,6 +637,7 @@ export async function handleFrameGenerate(task: Task) {
     slotContents: frameLastSlots,
   });
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
+  lastFramePrompt += framingContract;
   lastFramePrompt += frameCastLine;
   if (noPeopleInFrame) {
     lastFramePrompt +=

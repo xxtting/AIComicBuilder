@@ -4,6 +4,7 @@ import {
   CONTINUITY_CONTRACT,
   type SceneContractInput,
 } from "./scene-contract";
+import { extractShotFraming } from "@/lib/shot-framing";
 
 type CharacterRef = { name: string; visualHint?: string | null };
 
@@ -347,6 +348,8 @@ export function buildVideoPrompt(params: {
    * swaps the light and breaks the continuity with the neighbouring shots.
    */
   scene?: SceneContractInput | null;
+  /** The composition guide of the shot ("景别:特写 | 角度:…"). */
+  compositionGuide?: string | null;
 }): string {
   const lang = detectLanguage(params.videoScript);
   const L = getLabels(lang);
@@ -469,6 +472,17 @@ export function buildVideoPrompt(params: {
     onScreenLabel: extractLabel(dialogueFormatText, "画内对白", dialect.onScreenLabel),
     offScreenLabel: extractLabel(dialogueFormatText, "画外旁白", dialect.offScreenLabel),
   };
+
+  // The clip keeps the shot's framing from the first frame to the last.
+  const framing = extractShotFraming(params.compositionGuide);
+  if (framing.size) {
+    lines.push(
+      `\n\n=== 本镜景别（全程一致）===\n` +
+        `本镜全程保持【${framing.size}】景别${framing.angle ? `，角度：${framing.angle}` : ""}。` +
+        `镜头运动只能是同景别内的小幅运动；禁止中途切到全景/远景或换到另一个角度。`,
+    );
+    lines.push(``);
+  }
 
   // Only the lines that are SPOKEN ON SCREEN go into the video prompt.
   // An off-screen line (the narrator) is not in the picture — when the model

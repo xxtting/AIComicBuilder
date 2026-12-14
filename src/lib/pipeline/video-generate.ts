@@ -116,6 +116,7 @@ export async function handleVideoGenerate(task: Task) {
     characters: projectCharacters.filter((c) =>
       (shot.motionScript || "").includes(c.name),
     ),
+    compositionGuide: shot.compositionGuide,
     slotContents: videoSlots,
     dialogues: shotDialogues.map((d) => ({
       characterName: d.characterName,
