@@ -1674,6 +1674,8 @@ async function handleShotSplitStream(
     episodeId: episodeId ?? null,
   });
 
+  const splitCharacters = await getEpisodeCharacters(projectId, episodeId);
+
   for (const shot of allShots) {
     const shotId = genId();
     await db.insert(shots).values({
@@ -1695,6 +1697,36 @@ async function handleShotSplitStream(
       musicCue: shot.musicCue || "",
       episodeId: episodeId ?? null,
     });
+    // The split wrote a start/end frame description for this shot. Keep
+    // them as the frame prompts — without these rows the frame generator
+    // falls back to the scene description for BOTH frames, the two frames
+    // come out identical and the video model has nothing to animate.
+    const castIn = (text: string) =>
+      splitCharacters
+        .filter((c) => c.name && text.includes(c.name))
+        .map((c) => c.name);
+    if (shot.startFrame) {
+      await insertAssetVersion({
+        shotId,
+        type: "first_frame",
+        sequenceInType: 0,
+        prompt: shot.startFrame,
+        fileUrl: null,
+        status: "pending",
+        characters: castIn(shot.startFrame),
+      });
+    }
+    if (shot.endFrame) {
+      await insertAssetVersion({
+        shotId,
+        type: "last_frame",
+        sequenceInType: 0,
+        prompt: shot.endFrame,
+        fileUrl: null,
+        status: "pending",
+        characters: castIn(shot.endFrame),
+      });
+    }
     // No automatic asset seeding — shot_assets rows are only created when
     // the user explicitly clicks "生成首尾帧提示词" or "生成参考图提示词".
     // Each generation button writes only its own asset type.

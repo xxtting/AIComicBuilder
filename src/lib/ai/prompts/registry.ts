@@ -992,7 +992,9 @@ const SHOT_SPLIT_OUTPUT_FORMAT_TEMPLATE = `输出 JSON 数组（只输出共享�
 [
   {
     "sequence": 1,
-    "sceneDescription": "场景/环境描写——必须保留剧本中该场景的全部环境元素（布景、建筑、道具、天气、时间、声音、气味、光影、氛围），≥150字",
+    "sceneDescription": "场景/环境描写——必须保留剧本中该场景的全部环境元素（布景、建筑、道具、天气、时间、声音、气味、光影、氛围），≥150字。不要写景别和运镜，那是 compositionGuide 和 startFrame/endFrame 的事",
+    "startFrame": "首帧画面提示词：自给自足的一段图像提示词——景别+角度+焦段（与 compositionGuide 一致）、精确角色名、该角色此刻的姿态/表情/视线/手部位置、人物在画面中的位置、前中后景层次、此刻的光线方向与色温。动作开始前的瞬间",
+    "endFrame": "尾帧画面提示词：同样的景别与角度（与首帧完全一致）、同样的角色名与服装、角色动作完成后的姿态/表情/视线/手部位置、同一机位关系。角色必须仍在画面里，除非剧本明确写他离开画面",
     "motionScript": "时间段叙事，按 0-3秒/4-6秒/... 拆分，每段 50-80 字，描述本镜头中的全部动作和情绪节拍",
     "videoScript": "30-60 字 Seedance 风格散文，驱动视频生成模型",
     "duration": {{MIN_DURATION}}-{{MAX_DURATION}},
@@ -1043,8 +1045,15 @@ const SHOT_SPLIT_START_END_FRAME_RULES = `=== 首帧与尾帧要求（关键—�
 - 必须写出景别 + 角度 + 焦段三者，且焦段与景别匹配（远景 24-35mm / 中景 50mm / 特写 85-135mm）；景别与角度以本镜头的 compositionGuide 为准
 
 【示例】
-startFrame: "全景，三分法构图。画面左侧三分之一处，林晓月（米白衬衫、黑色长直发）骑着旧自行车从巷口驶入，车篮里的葱叶在晚风中微微摆动。弄堂两侧晾衣竿上的花色被单在暖橘色夕阳中轻轻飘荡。青石板路面反射着金色余晖，远处弄堂尽头隐约可见几户人家的灯光。自然光线从画面右上方45度照入，色温偏暖。"
-endFrame: "中景偏近，林晓月在画面中央偏右位置停下自行车，左脚点地，右手拨开眼前垂落的花被单，微微喘气的嘴角带着一丝无奈的笑意。背景中弄堂深处的赵东明（深灰工装夹克）的模糊身影倚在门框上，作为画面的视觉锚点。夕阳从背后打出暖色轮廓光。"`;
+startFrame: "中景，50mm 平视机位，三分法构图。画面左侧三分之一处，林晓月（米白衬衫、黑色长直发）骑着旧自行车从巷口驶入，车篮里的葱叶在晚风中微微摆动。弄堂两侧晾衣竿上的花色被单在暖橘色夕阳中轻轻飘荡。青石板路面反射着金色余晖，远处弄堂尽头隐约可见几户人家的灯光。自然光线从画面右上方45度照入，色温偏暖。"
+endFrame: "中景，50mm 平视机位（与首帧完全相同的景别与机位关系），三分法构图。林晓月在画面左侧三分之一处停下自行车，左脚点地，右手拨开眼前垂落的花被单，微微喘气的嘴角带着一丝无奈的笑意——她仍在画面左侧同一位置。背景中弄堂深处的赵东明（深灰工装夹克）的模糊身影倚在门框上，作为画面的视觉锚点。夕阳从背后打出暖色轮廓光。"`;
+
+const SHOT_SPLIT_SAME_FRAMING_RULES = `=== 首尾帧必须是同一个镜头（硬性）===
+- 首帧与尾帧使用**同一景别、同一角度、同一焦段、同一机位关系**（只允许 cameraDirection 指定的那种小幅运动）。
+- 严禁：首帧全景、尾帧特写（或反之）；严禁首帧远、尾帧近。景别跨度一大，视频模型插值不出来就会把同一个人画成两个。
+- 尾帧里角色**必须在场**（除非剧本明确写他离开画面）。变化的是姿态、视线、手部位置和画面内的位置，不是人的存在。
+- 首帧与尾帧都要写出角色的**精确名字**（与角色列表逐字一致）——下游要靠名字挂角色参考图。
+- 首帧是动作**正在进行中**的瞬间，尾帧是动作**刚刚完成**的姿态；两帧之间是同一个连续动作的两端。`;
 
 const SHOT_SPLIT_MOTION_SCRIPT_RULES = `=== motionScript 要求 ===
 - motionScript 是剧本节拍的完整展开，不是动作摘要。剧本该镜头覆盖段落里的每一个动作、每一次情绪变化、每一个提到的物件互动都必须在某个时间段里明确出现。
@@ -1163,6 +1172,7 @@ const shotSplitDef: PromptDefinition = {
     slot("dialogue_contract", SHOT_SPLIT_DIALOGUE_CONTRACT, true),
     slot("shot_language", SHOT_SPLIT_SHOT_LANGUAGE, true),
     slot("start_end_frame_rules", SHOT_SPLIT_START_END_FRAME_RULES, true),
+    slot("same_framing_rules", SHOT_SPLIT_SAME_FRAMING_RULES, true),
     slot("motion_script_rules", SHOT_SPLIT_MOTION_SCRIPT_RULES, true),
     slot("video_script_rules", SHOT_SPLIT_VIDEO_SCRIPT_RULES, true),
     slot("proportional_tiers", SHOT_SPLIT_PROPORTIONAL_TIERS_TEMPLATE, true),
@@ -1248,6 +1258,10 @@ const shotSplitDef: PromptDefinition = {
       r("dialogue_contract"),
       "",
       r("shot_language"),
+      "",
+      r("start_end_frame_rules"),
+      "",
+      r("same_framing_rules"),
       "",
       r("motion_script_rules"),
       "",

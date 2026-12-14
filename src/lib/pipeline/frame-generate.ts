@@ -147,6 +147,7 @@ function buildSceneAnchor(scene: {
     "- 时段只改变光照，不改变结构、陈设和材质",
     "- 场景参考图只用来匹配建筑、材质、固定陈设与主要道具；它**不**决定时段光照、阴影方向、色调分级、天气与氛围——那些以本镜头的场景描述为准",
     "- 场景参考图**不**覆盖本镜头的取景、镜头距离、走位、机位高度、透视与人物位置；不要把场景图当底图，不要复制它的构图",
+    "- **禁止照抄场景母图的景别**：母图是空场景的广角，本镜头的景别由本提示词开头的【本镜景别】决定；母图只提供建筑、材质和固定陈设",
     "- 场景参考图锁定的是「同一个地点」，不是「同一个镜头」：同一场景的所有镜头必须是同一套建筑与陈设，只允许人物姿态/表情与机位变化",
     "- 场景描述: " + description,
   ].join("\n");
@@ -565,6 +566,9 @@ export async function handleFrameGenerate(task: Task) {
     canonicalClock,
   );
 
+  // The framing has to come FIRST: the scene description is a long room
+  // description and it drowns a rule that sits at the end of the prompt —
+  // the shot that asked for a close-up came back as a wide room shot.
   let firstFramePrompt = buildFirstFramePrompt({
     sceneDescription: sceneDescriptionText,
     startFrameDesc: startFrameDescText,
@@ -572,8 +576,8 @@ export async function handleFrameGenerate(task: Task) {
     previousLastFrame: prevLastFrameUrl ?? undefined,
     slotContents: frameFirstSlots,
   });
+  firstFramePrompt = framingContract + "\n" + firstFramePrompt;
   if (compositionSuffix) firstFramePrompt += compositionSuffix;
-  firstFramePrompt += framingContract;
   firstFramePrompt += frameCastLine;
   // A shot without people must not borrow faces from the generic character
   // instructions in the template.
@@ -636,8 +640,8 @@ export async function handleFrameGenerate(task: Task) {
     firstFramePath,
     slotContents: frameLastSlots,
   });
+  lastFramePrompt = framingContract + "\n" + lastFramePrompt;
   if (compositionSuffix) lastFramePrompt += compositionSuffix;
-  lastFramePrompt += framingContract;
   lastFramePrompt += frameCastLine;
   if (noPeopleInFrame) {
     lastFramePrompt +=
